@@ -1,0 +1,39 @@
+name: deploy-backend
+
+# Manual backend deploy. Requires secrets on the `production` environment:
+# AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, SAM_ARTIFACT_BUCKET
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_base_url:
+        description: Public site URL (CORS + join links)
+        required: true
+        default: https://nimbus-arena.example.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: aws-actions/setup-sam@v2
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - working-directory: shared
+        run: npm ci
+      - working-directory: backend
+        run: |
+          npm ci
+          npm run build
+          sam build
+          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset \
+            --stack-name nimbus-arena-dev \
+            --s3-bucket "${{ secrets.SAM_ARTIFACT_BUCKET }}" \
+            --capabilities CAPABILITY_IAM \
+            --parameter-overrides "FrontendBaseUrl=${{ inputs.frontend_base_url }}"
