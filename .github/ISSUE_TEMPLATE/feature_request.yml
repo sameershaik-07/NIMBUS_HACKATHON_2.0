@@ -1,0 +1,39 @@
+name: Feature
+description: Propose a capability or improvement
+title: "feat: "
+labels: ["type: feature"]
+assignees: []
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or painful?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the intended behavior and affected area.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - shared
+        - backend
+        - infra
+        - docs
+        - frontend
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: "Checklist of what must be true to close this issue."
+    validations:
+      required: true

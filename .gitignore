@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+backend/dist/
+.aws-sam/
+backend/.aws-sam/
+coverage/
+*.tsbuildinfo
+
+# Secrets and local environment (examples are allowed)
+.env
+.env.*
+!**/.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editor / OS noise
+.DS_Store
+*.log
+.idea/
+.vscode/
+
+# Hackathon source material — not part of the product
+NIMBUS_BUILDATHON_Problem_Statement.docx.pdf
