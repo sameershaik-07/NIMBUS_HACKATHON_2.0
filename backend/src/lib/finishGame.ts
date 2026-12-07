@@ -1,7 +1,7 @@
-import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { rankPlayers, ropeOffset } from "../../../shared/types.js";
+import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { rankPlayers } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META } from "./dynamo.js";
-import { getGame } from "./store.js";
+import { getGame, listPlayers } from "./store.js";
 import { publishAdmin, publishPlay } from "./events.js";
 
 /**
@@ -12,22 +12,13 @@ export async function finishGame(gameId: string): Promise<boolean> {
   const game = await getGame(gameId);
   if (!game || game.status === "FINISHED") return false;
 
-  const pages = await ddb.send(
-    new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
-      ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
-      ProjectionExpression: "playerId, #n, team, score, totalTimeMs",
-      ExpressionAttributeNames: { "#n": "name" },
-    }),
-  );
-  const rows = (pages.Items ?? []) as {
+  const rows = await listPlayers<{
     playerId: string;
     name: string;
     team: "A" | "B" | "SOLO";
     score: number;
     totalTimeMs: number;
-  }[];
+  }>(gameId, "playerId, #n, team, score, totalTimeMs");
 
   let winnerText = "";
   let winningTeam: "A" | "B" | undefined;
@@ -60,20 +51,21 @@ export async function finishGame(gameId: string): Promise<boolean> {
   const seq = (upd.Attributes as { seq: number }).seq;
 
   if (game.gameType === "TUG_OF_WAR") {
-    const evt = {
+    const adminEvt = {
       type: "GAME_OVER" as const,
       winnerText,
       winningTeam,
       teamAScore: game.teamAScore,
       teamBScore: game.teamBScore,
     };
-    await publishAdmin(gameId, seq, evt).catch((e) => console.error("publish gameover admin failed", e));
-    await publishPlay(gameId, seq, evt).catch((e) => console.error("publish gameover play failed", e));
+    // Play channel gets winner info only — scores/rope are admin-only (FR-105).
+    const playEvt = { type: "GAME_OVER" as const, winnerText, winningTeam };
+    await publishAdmin(gameId, seq, adminEvt).catch((e) => console.error("publish gameover admin failed", e));
+    await publishPlay(gameId, seq, playEvt).catch((e) => console.error("publish gameover play failed", e));
   } else {
     const leaderboard = rankPlayers(rows).slice(0, 50);
     await publishAdmin(gameId, seq, { type: "GAME_OVER" as const, winnerText, leaderboard }).catch(() => undefined);
     await publishPlay(gameId, seq, { type: "GAME_OVER" as const, winnerText }).catch(() => undefined);
   }
-  void ropeOffset;
   return true;
 }

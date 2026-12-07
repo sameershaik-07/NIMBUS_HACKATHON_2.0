@@ -6,7 +6,7 @@ import {
   SubmitRequestSchema,
   type OptionKey,
 } from "../../../shared/types.js";
-import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, skAnswer } from "../lib/dynamo.js";
+import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, skAnswer, ttl24h } from "../lib/dynamo.js";
 import { authPlayer, getGame } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin } from "../lib/events.js";
@@ -37,7 +37,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const now = arrivalMs(event);
 
-  // Idempotency: already answered?
+  // Idempotency fast-path: already answered? The TransactWrite below still
+  // enforces Put A# condition attribute_not_exists, so this read is only an
+  // optimization — correctness never depends on it.
   const prior = await ddb
     .send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: skAnswer(player.playerId, qId) } }))
     .catch(() => null);
@@ -92,6 +94,7 @@ async function submitQuiz(
                 points,
                 elapsedMs,
                 ts: now,
+                ttl: ttl24h(),
               },
               ConditionExpression: "attribute_not_exists(PK)",
             },
@@ -119,8 +122,14 @@ async function submitQuiz(
     );
   } catch (err: unknown) {
     if ((err as { name?: string })?.name === "TransactionCanceledException") {
-      // Lost a race: either duplicate answer or question already locked.
-      return ok({ accepted: false, duplicate: true, yourTotal: player.score, seq: game.seq });
+      // Lost a race. Re-read the answer row to distinguish "duplicate submit"
+      // (return the recorded result) from "question locked under us".
+      const raced = await ddb
+        .send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: skAnswer(player.playerId, qId) } }))
+        .catch(() => null);
+      const rec = raced?.Item as { correct: boolean; points: number } | undefined;
+      if (rec) return ok({ accepted: true, duplicate: true, correct: rec.correct, points: rec.points, yourTotal: player.score, seq: game.seq });
+      return ok({ accepted: false, duplicate: false, yourTotal: player.score, seq: game.seq });
     }
     console.error("quiz submit failed", err);
     return serverError();
@@ -160,12 +169,13 @@ async function submitTug(
   _event: unknown,
   gameId: string,
   game: NonNullable<Awaited<ReturnType<typeof getGame>>>,
-  player: { playerId: string; score: number; team: "A" | "B" | "SOLO"; order: string[]; answeredCount: number; lastStepAt: number },
+  player: { playerId: string; name: string; score: number; team: "A" | "B" | "SOLO"; order: string[]; answeredCount: number; finished: boolean; lastStepAt: number },
   qId: string,
   option: OptionKey,
   now: number,
 ) {
   if (player.team !== "A" && player.team !== "B") return bad("Team players only");
+  if (player.finished) return conflict("You have already finished all questions");
   if (!player.order.includes(qId) && player.order.length > 0) return bad("Question not in your set");
 
   const q = await ddb
@@ -196,6 +206,7 @@ async function submitTug(
                 points,
                 elapsedMs,
                 ts: now,
+                ttl: ttl24h(),
               },
               ConditionExpression: "attribute_not_exists(PK)",
             },
@@ -230,7 +241,13 @@ async function submitTug(
     );
   } catch (err: unknown) {
     if ((err as { name?: string })?.name === "TransactionCanceledException") {
-      return ok({ accepted: false, duplicate: true, yourTotal: player.score, seq: game.seq });
+      // Lost a race. Re-read to distinguish a duplicate from a mid-flight finish.
+      const raced = await ddb
+        .send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: skAnswer(player.playerId, qId) } }))
+        .catch(() => null);
+      const rec = raced?.Item as { correct: boolean; points: number } | undefined;
+      if (rec) return ok({ accepted: true, duplicate: true, correct: rec.correct, points: rec.points, yourTotal: player.score, seq: game.seq });
+      return ok({ accepted: false, duplicate: false, yourTotal: player.score, seq: game.seq });
     }
     console.error("tug submit failed", err);
     return serverError();
@@ -238,21 +255,17 @@ async function submitTug(
 
   const fresh = await getGame(gameId);
   const seq = fresh?.seq ?? game.seq + 1;
-  const aScore = (fresh?.teamAScore ?? game.teamAScore) + 0;
-  const bScore = (fresh?.teamBScore ?? game.teamBScore) + 0;
 
   if (correct && fresh) {
     publishAdmin(gameId, seq, {
       type: "ROPE_UPDATE",
       teamAScore: fresh.teamAScore,
       teamBScore: fresh.teamBScore,
-      ropeOffset: ropeOffset(fresh.teamAScore, fresh.teamBScore),
-      lastScorerName: "",
+      ropeOffset: ropeOffset(fresh.teamAScore, fresh.teamBScore, game.pointsPerQuestion),
+      lastScorerName: player.name,
       lastScorerTeam: player.team as "A" | "B",
     }).catch((e) => console.error("publish rope failed", e));
   }
-  void aScore;
-  void bScore;
 
   if (fresh && fresh.playersFinished >= fresh.playerCount && fresh.status === "ACTIVE") {
     await finishGame(gameId).catch((e) => console.error("auto finish failed", e));
