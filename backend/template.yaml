@@ -1,0 +1,516 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: NIMBUS Arena — serverless real-time multiplayer (AppSync Events broadcast + HTTP engine)
+
+Parameters:
+  FrontendBaseUrl:
+    Type: String
+    Default: https://nimbus-arena.example.com
+    Description: Public site URL (used for join links + CORS)
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 10
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref ArenaTable
+        EVENT_HTTP_DOMAIN: !GetAtt EventApi.Dns.Http
+        FRONTEND_BASE_URL: !Ref FrontendBaseUrl
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # ------------------------------------------------------------- database
+  ArenaTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ${AWS::StackName}-arena
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # ------------------------------------------------------------- auth (admins only)
+  AdminPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub ${AWS::StackName}-admins
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          RequireUppercase: true
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: admin_only
+            Priority: 1
+
+  AdminPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: nimbus-admin-web
+      UserPoolId: !Ref AdminPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ------------------------------------------------------------- realtime (broadcast only, no handlers)
+  EventApi:
+    Type: AWS::AppSync::Api
+    Properties:
+      Name: !Sub ${AWS::StackName}-events
+      EventConfig:
+        AuthProviders:
+          - AuthType: API_KEY
+          - AuthType: AWS_IAM
+          - AuthType: AMAZON_COGNITO_USER_POOLS
+            CognitoConfig:
+              UserPoolId: !Ref AdminPool
+              AppIdClientRegex: .*
+              AwsRegion: !Ref AWS::Region
+        ConnectionAuthModes:
+          - AuthType: API_KEY
+          - AuthType: AMAZON_COGNITO_USER_POOLS
+        DefaultPublishAuthModes:
+          - AuthType: AWS_IAM
+        DefaultSubscribeAuthModes:
+          - AuthType: API_KEY
+          - AuthType: AMAZON_COGNITO_USER_POOLS
+        LogConfig:
+          CloudWatchLogsRoleArn: !GetAtt EventLogRole.Arn
+          LogLevel: ERROR
+
+  EventLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: appsync.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: cw-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/appsync/apis/*
+
+  # NOTE: the player subscribe key is created post-deploy via
+  # `aws appsync create-api-key` (CloudFormation cannot return the key value,
+  # and expiry is an epoch timestamp). See Status.md Phase 3 + SRS §13.
+  PlayNamespace:
+    Type: AWS::AppSync::ChannelNamespace
+    Properties:
+      ApiId: !GetAtt EventApi.ApiId
+      Name: play
+      PublishAuthModes:
+        - AuthType: AWS_IAM
+      SubscribeAuthModes:
+        - AuthType: API_KEY
+        - AuthType: AMAZON_COGNITO_USER_POOLS
+
+  AdminNamespace:
+    Type: AWS::AppSync::ChannelNamespace
+    Properties:
+      ApiId: !GetAtt EventApi.ApiId
+      Name: admin
+      PublishAuthModes:
+        - AuthType: AWS_IAM
+      SubscribeAuthModes:
+        - AuthType: AMAZON_COGNITO_USER_POOLS
+
+  # ------------------------------------------------------------- HTTP engine
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendBaseUrl
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, authorization]
+        MaxAge: 300
+      Auth:
+        Authorizers:
+          CognitoAuthorizer:
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${AdminPool}
+              audience:
+                - !Ref AdminPoolClient
+            IdentitySource: $request.header.Authorization
+        DefaultAuthorizer: NONE
+
+  # ------------------------------------------------------------- functions
+  CreateGameFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/createGame.handler
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+
+  JoinFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/join.handler
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /join
+            Method: POST
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  GetStateFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/getState.handler
+      Events:
+        Get:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /state
+            Method: GET
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+
+  AdminGetFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/adminGet.handler
+      Events:
+        Get:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}
+            Method: GET
+            Auth:
+              Authorizer: CognitoAuthorizer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+
+  StartFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/start.handler
+      Environment:
+        Variables:
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
+          LOCK_FN_ARN: !GetAtt SchedulerLockFn.Arn
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/start
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+            - Effect: Allow
+              Action: scheduler:CreateSchedule
+              Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/nimbus-lock-*
+
+  NextFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/next.handler
+      Environment:
+        Variables:
+          SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
+          LOCK_FN_ARN: !GetAtt SchedulerLockFn.Arn
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/next
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+            - Effect: Allow
+              Action: scheduler:CreateSchedule
+              Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/nimbus-lock-*
+
+  LockFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/lock.handler
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/lock
+            Method: POST
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  SchedulerLockFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/schedulerLock.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  SubmitFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/submit.handler
+      Environment:
+        Variables:
+          LOCK_URL: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/submit
+            Method: POST
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  FinishFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/finish.handler
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/finish
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  SchedulerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-lock
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt SchedulerLockFn.Arn
+
+  # ------------------------------------------------------------- static hosting
+  BankBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${AWS::StackName}-banks-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-tmp
+            Status: Enabled
+            ExpirationInDays: 90
+
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${AWS::StackName}-site-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  SiteOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub ${AWS::StackName}-oac
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteCDN:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        DefaultCacheBehavior:
+          TargetOriginId: site-origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD]
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+          MinTTL: 0
+          DefaultTTL: 3600
+        Origins:
+          - Id: site-origin
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+            OriginAccessControlId: !Ref SiteOAC
+        CustomErrorResponses:
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${SiteBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${SiteCDN}
+
+  BudgetAlarm:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub ${AWS::StackName}-monthly-1usd
+        BudgetLimit:
+          Amount: 1
+          Unit: USD
+        TimeUnit: MONTHLY
+        BudgetType: COST
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: admin@example.com
+
+Outputs:
+  HttpApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  EventHttpDomain:
+    Value: !GetAtt EventApi.Dns.Http
+  EventRealtimeDomain:
+    Value: !GetAtt EventApi.Dns.Realtime
+  EventApiId:
+    Value: !GetAtt EventApi.ApiId
+  UserPoolId:
+    Value: !Ref AdminPool
+  UserPoolClientId:
+    Value: !Ref AdminPoolClient
+  TableName:
+    Value: !Ref ArenaTable
+  SiteBucket:
+    Value: !Ref SiteBucket
+  SiteCDN:
+    Value: !GetAtt SiteCDN.DomainName
