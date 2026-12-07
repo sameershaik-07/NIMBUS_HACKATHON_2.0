@@ -9,5 +9,5 @@ s3_prefix = "nimbus-arena"
 region = "ap-south-1"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "FrontendBaseUrl=https://nimbus-arena.example.com ApiKeyExpiryDays=180"
+parameter_overrides = "FrontendBaseUrl=https://nimbus-arena.example.com"
 image_repositories = []

@@ -7,6 +7,10 @@ Parameters:
     Type: String
     Default: https://nimbus-arena.example.com
     Description: Public site URL (used for join links + CORS)
+  NotificationEmail:
+    Type: String
+    Default: admin@example.com
+    Description: Alert email for the $1 AWS Budget alarm (replace before demo)
 
 Globals:
   Function:
@@ -265,6 +269,9 @@ Resources:
             - Effect: Allow
               Action: scheduler:CreateSchedule
               Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/nimbus-lock-*
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerInvokeRole.Arn
 
   NextFn:
     Type: AWS::Serverless::Function
@@ -294,6 +301,9 @@ Resources:
             - Effect: Allow
               Action: scheduler:CreateSchedule
               Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/nimbus-lock-*
+            - Effect: Allow
+              Action: iam:PassRole
+              Resource: !GetAtt SchedulerInvokeRole.Arn
 
   LockFn:
     Type: AWS::Serverless::Function
@@ -493,7 +503,7 @@ Resources:
             Threshold: 100
           Subscribers:
             - SubscriptionType: EMAIL
-              Address: admin@example.com
+              Address: !Ref NotificationEmail
 
 Outputs:
   HttpApiUrl:
