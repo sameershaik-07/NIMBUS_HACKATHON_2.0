@@ -1,0 +1,78 @@
+# NIMBUS Arena — Project Instructions
+
+Read this before touching any code. Companion docs: `docs/PRD.md` (what), `docs/SRS.md` (how).
+Area-specific rules live in `backend/AGENTS.md` and `frontend/AGENTS.md`.
+
+## 1. What this is
+
+Serverless real-time multiplayer for two campus games (Tug of War + Live Quiz).
+**Broadcast-only realtime:** Lambda is the sole publisher to AppSync Events (IAM, SigV4 POST `/event`).
+Players/admins subscribe only — they never publish. All client→server traffic is API Gateway HTTP + Lambda.
+
+**Live tracker: `Status.md`** — update it on every code change (new file, fix, decision).
+If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
+**Frontend is paused** — do not implement `frontend/src/` until the owner lifts the pause.
+
+## 2. Commands
+
+| Task | Command |
+|---|---|
+| Backend install/build | `cd backend && npm i && npm run build` |
+| Backend typecheck | `cd backend && npm run typecheck` |
+| Backend tests | `cd backend && npm test` |
+| Math/logic check (no Node here) | `python3 scripts/verify_logic.py` |
+| No-leak gate | `python3 scripts/verify_no_leak.py` |
+| Deploy backend | `cd backend && sam build && sam deploy` |
+| Frontend dev/build | `cd frontend && npm i && npm run dev` / `npm run build` |
+| Load test (needs deployed stack) | `python3 scripts/load_test.py --url $HTTP_API --room $CODE` |
+
+## 3. Architecture invariants (never violate)
+
+1. **Never send `correctOption` to a play channel before lock.** Use `toPublicQuestion()`. Never hand-build a player payload.
+2. **Clients never publish.** Publish auth is IAM-only on both namespaces; subscribe is key/Cognito (play) and Cognito-only (admin).
+3. **Every broadcast carries monotonic `seq`** from `ADD seq :1 … RETURN_UPDATED_NEW`. Clients apply `GET /state` snapshot first, then drop events with `seq ≤ snapshot.seq`.
+4. **All timestamps are server-side.** Speed scoring uses API Gateway `requestContext.timeEpoch`, never client clocks or post-cold-start `Date.now()`.
+5. **Exactly-once scoring** via `Put A#… condition attribute_not_exists` inside the scoring transaction. No separate "check then write".
+6. **Room code = gameId** (`^[A-Z2-9]{6}$`). No lookup tables, no GSIs.
+7. **Questions are separate `Q#` items; answers are `A#` items.** Never embed the bank in `META` (400 KB limit).
+
+## 4. Conventions
+
+- TypeScript `strict`, no `any` (use `unknown` + narrowing). `zod` at every network boundary.
+- Shared types in `shared/types.ts` only — both ends import from there; never duplicate event/REST shapes.
+- DynamoDB: single table, key helpers from `backend/src/lib/dynamo.ts` (`pk()`, `skQuestion()`, …). No scans; all access patterns are in SRS §3.
+- Errors: use `backend/src/lib/responses.ts` helpers (`ok/bad/unauthorized/conflict/…`); player-facing messages stay generic.
+- Logging: structured `console.*` with room/player IDs; no PII, no answer keys in player-path logs; 7-day retention.
+
+## 5. Pre-PR verification checklist (CI enforces the starred items)
+
+- [ ] *`npm run typecheck` clean (backend + frontend + shared)
+- [ ] *`vitest run` green
+- [ ] *`python3 scripts/verify_no_leak.py` green
+- [ ] New/changed events added to `shared/types.ts` first, then both ends
+- [ ] New DynamoDB access uses an existing pattern or documents a new one in SRS §3
+- [ ] Mobile check: 360 px wide, ≥48 px targets, no horizontal scroll
+- [ ] Admin-only visuals (rope, full leaderboard) not referenced by player components
+
+## 6. GitHub workflow (bonus marks depend on this)
+
+- Protected `main`; work on `feat/<slug>` or `fix/<slug>`; PR with description + evidence (screenshot/log); ≥1 peer review; rebase and merge (linear history).
+- Conventional commits: `feat:`, `fix:`, `docs:`, `infra:`, `test:`. Both teammates commit across the buildathon window.
+- Keep the two halves balanced: frontend in `frontend/`, cloud/engine in `backend/`, contract in `shared/`.
+
+## 7. Directory map
+
+```
+shared/types.ts          contract: events, REST, schemas, scoring math
+backend/template.yaml    SAM: table, Event API, HTTP API, 10 Lambdas, Cognito, S3+CF, budget
+backend/samconfig.toml    deploy defaults (stack nimbus-arena-dev, ap-south-1)
+backend/src/handlers/    createGame join getState adminGet start next lock finish submit schedulerLock
+backend/src/lib/         dynamo responses identity(auth tokens) store events(publish) scheduler finishGame
+backend/game_math.py     Python mirror of scoring math (this env has no Node)
+frontend/src/            pages components lib(api, events, mock) + admin + player flows — PAUSED, do not start
+docs/PRD.md docs/SRS.md  product + engineering specs (Status.md tracks sync)
+docs/AWS_ACCESS.md       how to give the agent AWS credentials (read before sharing keys)
+Status.md                living tracker: phases, fixes, verification log — update on every change
+scripts/                 verify_logic.py verify_no_leak.py load_test.py
+.github/workflows/       pr-check.yml (CI gates) + deploy-backend.yml (manual deploy)
+```
