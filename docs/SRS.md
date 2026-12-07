@@ -277,3 +277,15 @@ exists inside the account — fix at the org level or deploy from a personal acc
 | 1000 WCU/s per partition | §3 ceiling; shard PK if exceeded |
 | Scheduler disabled in region | Admin lock button + early-lock still complete every game; add SQS-delay fallback |
 | Demo network failure | Pre-recorded video + frontend mock mode |
+
+## 14. Verification results (2026-12-07)
+
+| Gate | Result |
+|---|---|
+| `npm run typecheck` | clean |
+| `npm run build` + `vitest run` | build OK; 8/8 tests pass |
+| `python3 scripts/verify_logic.py` | PASS (spec 554/506, rope, shuffle, ranking) |
+| `python3 scripts/verify_no_leak.py` | PASS |
+| `sam validate --lint` | valid SAM Template |
+| `aws sts get-caller-identity` | OK (deployment blocked by org SCP — see `Status.md`) |
+
