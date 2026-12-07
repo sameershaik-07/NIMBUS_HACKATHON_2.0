@@ -1,9 +1,9 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { UpdateCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { LEADERBOARD_EVENT_TOP_N, rankPlayers } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META } from "../lib/dynamo.js";
-import { getGame } from "../lib/store.js";
-import { bad, conflict, notFound, ok, unauthorized } from "../lib/responses.js";
+import { getGame, listPlayers } from "../lib/store.js";
+import { bad, notFound, ok } from "../lib/responses.js";
 import { publishAdmin, publishPlay } from "../lib/events.js";
 
 /**
@@ -46,51 +46,41 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   // Everyone who didn't answer gets +T to totalTimeMs so they rank below answerers.
   const T = game.timeLimitSec ?? 60;
-  const pages = await ddb.send(
-    new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
-      ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
-      ProjectionExpression: "playerId, #n, score, totalTimeMs, answeredCount",
-      ExpressionAttributeNames: { "#n": "name" },
-    }),
-  );
-  const rows = (pages.Items ?? []) as {
+  const rows = await listPlayers<{
     playerId: string;
     name: string;
     score: number;
     totalTimeMs: number;
     answeredCount: number;
-  }[];
+  }>(gameId, "playerId, #n, score, totalTimeMs, answeredCount");
 
   const qId = game.questionIds[idx];
   // Late/non-answerers: answeredCount <= idx means they missed this question.
-  for (const r of rows) {
-    if (r.answeredCount <= idx) {
+  // Penalty writes run concurrently so a 500-player room still locks in time.
+  const missed = rows.filter((r) => r.answeredCount <= idx);
+  await Promise.allSettled(
+    missed.map(async (r) => {
       r.totalTimeMs += T * 1000;
-      await ddb
-        .send(
-          new UpdateCommand({
-            TableName: TABLE_NAME,
-            Key: { PK: pk(gameId), SK: `P#${r.playerId}` },
-            UpdateExpression: "ADD totalTimeMs :t",
-            ExpressionAttributeValues: { ":t": T * 1000 },
-          }),
-        )
-        .catch((e) => console.error("timeout penalty failed", r.playerId, e));
-    }
-  }
+      await ddb.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK: pk(gameId), SK: `P#${r.playerId}` },
+          UpdateExpression: "ADD totalTimeMs :t",
+          ExpressionAttributeValues: { ":t": T * 1000 },
+        }),
+      );
+    }),
+  ).then((results) => {
+    const failed = results.filter((r) => r.status === "rejected").length;
+    if (failed) console.error("timeout penalty failed", { gameId, failed });
+  });
 
   const leaderboard = rankPlayers(rows);
 
   // Reveal correct answer on the play channel ONLY at lock time.
   const qRow = await ddb
-    .send(new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND SK = :sk",
-      ExpressionAttributeValues: { ":pk": pk(gameId), ":sk": `Q#${qId}` },
-    }))
-    .then((r) => r.Items?.[0] as { correctOption: "A" | "B" | "C" | "D" } | undefined)
+    .send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: `Q#${qId}` } }))
+    .then((r) => r.Item as { correctOption: "A" | "B" | "C" | "D" } | undefined)
     .catch(() => undefined);
 
   if (qRow) {
@@ -107,6 +97,3 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   return ok({ locked: true, seq, leaderboard });
 };
-
-export const _auth = unauthorized;
-export const _conflict = conflict;

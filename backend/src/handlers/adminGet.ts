@@ -1,15 +1,14 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { QueryCommand, BatchGetCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand } from "@aws-sdk/lib-dynamodb";
 import {
   rankPlayers,
   ropeOffset,
-  LEADERBOARD_EVENT_TOP_N,
   type AdminSnapshot,
   type LeaderboardEntry,
   type OptionKey,
 } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, skQuestion } from "../lib/dynamo.js";
-import { getGame } from "../lib/store.js";
+import { getGame, listPlayers } from "../lib/store.js";
 import { notFound, ok, unauthorized } from "../lib/responses.js";
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
@@ -24,16 +23,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!game) return notFound("Room not found");
   if (game.adminSub !== adminSub) return unauthorized("Not your room");
 
-  const pages = await ddb.send(
-    new QueryCommand({
-      TableName: TABLE_NAME,
-      KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
-      ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
-      ProjectionExpression: "playerId, #n, team, score, totalTimeMs, answeredCount, finished",
-      ExpressionAttributeNames: { "#n": "name" },
-    }),
-  );
-  const rows = (pages.Items ?? []) as {
+  const rows = await listPlayers<{
     playerId: string;
     name: string;
     team: "A" | "B" | "SOLO";
@@ -41,12 +31,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     totalTimeMs: number;
     answeredCount: number;
     finished: boolean;
-  }[];
+  }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount, finished");
 
   const leaderboard: LeaderboardEntry[] = rankPlayers(rows);
-
-  // Current question text for the admin header (no answer needed here).
-  let currentQ: { qId: string; text: string; options: Record<OptionKey, string> } | undefined;
+  // Current question for the admin header, WITH the answer key (admin-only).
+  let currentQ: AdminSnapshot["currentQuestion"];
   if (game.currentQuestionIndex >= 0 && game.currentQuestionIndex < game.questionIds.length) {
     const qId = game.questionIds[game.currentQuestionIndex];
     const got = await ddb
@@ -57,13 +46,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       )
       .catch(() => null);
     const row = got?.Responses?.[TABLE_NAME]?.[0] as
-      | { qId: string; text: string; options: Record<OptionKey, string> }
+      | { qId: string; text: string; options: Record<OptionKey, string>; correctOption: OptionKey }
       | undefined;
-    if (row) currentQ = { qId: row.qId, text: row.text, options: row.options };
+    if (row) currentQ = { qId: row.qId, text: row.text, options: row.options, correctOption: row.correctOption };
   }
-  void LEADERBOARD_EVENT_TOP_N;
-
-  const snap: AdminSnapshot & { currentQuestion?: typeof currentQ } = {
+  const snap: AdminSnapshot = {
     gameId,
     gameType: game.gameType,
     status: game.status,
@@ -75,7 +62,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     answeredThisQuestion: game.answeredThisQuestion,
     teamA: { count: game.teamACount, score: game.teamAScore, totalTimeMs: game.teamATimeMs },
     teamB: { count: game.teamBCount, score: game.teamBScore, totalTimeMs: game.teamBTimeMs },
-    ropeOffset: game.gameType === "TUG_OF_WAR" ? ropeOffset(game.teamAScore, game.teamBScore) : 0,
+    ropeOffset: game.gameType === "TUG_OF_WAR" ? ropeOffset(game.teamAScore, game.teamBScore, game.pointsPerQuestion) : 0,
     leaderboard,
     seq: game.seq,
     ...(currentQ ? { currentQuestion: currentQ } : {}),

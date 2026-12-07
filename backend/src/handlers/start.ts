@@ -1,8 +1,8 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { QueryCommand, UpdateCommand, BatchGetCommand } from "@aws-sdk/lib-dynamodb";
+import { UpdateCommand, BatchGetCommand } from "@aws-sdk/lib-dynamodb";
 import { shuffled, toPublicQuestion, type OptionKey } from "../../../shared/types.js";
-import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, ttl24h } from "../lib/dynamo.js";
-import { getGame } from "../lib/store.js";
+import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion } from "../lib/dynamo.js";
+import { getGame, listPlayers } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin, publishPlay } from "../lib/events.js";
 import { scheduleLock } from "../lib/scheduler.js";
@@ -57,28 +57,24 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!bank.length) return serverError("Question bank missing");
 
   if (game.gameType === "TUG_OF_WAR") {
-    // Assign per-player Fisher-Yates orders.
-    const players = await ddb.send(
-      new QueryCommand({
-        TableName: TABLE_NAME,
-        KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
-        ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
-        ProjectionExpression: "playerId",
-      }),
-    );
-    const ids = ((players.Items ?? []) as { playerId: string }[]).map((p) => p.playerId);
+    // Assign per-player Fisher-Yates orders (paginated read, concurrent writes).
+    const players = await listPlayers<{ playerId: string }>(gameId, "playerId");
+    const ids = players.map((p) => p.playerId);
     // Apply orders with targeted updates (keeps the rest of each player row intact).
-    for (const playerId of ids) {
-      await ddb.send(
-        new UpdateCommand({
-          TableName: TABLE_NAME,
-          Key: { PK: pk(gameId), SK: skPlayer(playerId) },
-          UpdateExpression: "SET #o = :o, lastStepAt = :now",
-          ExpressionAttributeNames: { "#o": "order" },
-          ExpressionAttributeValues: { ":o": shuffled(game.questionIds), ":now": Date.now() },
-        }),
-      );
-    }
+    const results = await Promise.allSettled(
+      ids.map((playerId) =>
+        ddb.send(
+          new UpdateCommand({
+            TableName: TABLE_NAME,
+            Key: { PK: pk(gameId), SK: skPlayer(playerId) },
+            UpdateExpression: "SET #o = :o, lastStepAt = :now",
+            ExpressionAttributeNames: { "#o": "order" },
+            ExpressionAttributeValues: { ":o": shuffled(game.questionIds), ":now": Date.now() },
+          }),
+        ),
+      ),
+    );
+    if (results.some((r) => r.status === "rejected")) return serverError("Could not assign question orders");
 
     const updated = await ddb.send(
       new UpdateCommand({
@@ -99,7 +95,6 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     await publishPlay(gameId, seq, { type: "GAME_STARTED", gameType: "TUG_OF_WAR", questionCount: bank.length }).catch(
       (e) => console.error("publish start failed", e),
     );
-    void ttl24h;
     return ok({ started: true, seq, bank: publicBank });
   }
 
