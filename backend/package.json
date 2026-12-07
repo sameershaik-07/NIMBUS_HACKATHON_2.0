@@ -1,0 +1,29 @@
+{
+  "name": "nimbus-arena-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "deploy": "sam build && sam deploy --guided"
+  },
+  "dependencies": {
+    "@aws-sdk/client-appsync": "^3.600.0",
+    "@aws-sdk/client-dynamodb": "^3.600.0",
+    "@aws-sdk/client-scheduler": "^3.600.0",
+    "@aws-sdk/credential-provider-node": "^3.600.0",
+    "@aws-crypto/sha256-js": "^5.2.0",
+    "@smithy/signature-v4": "^4.0.0",
+    "@aws-sdk/lib-dynamodb": "^3.600.0",
+    "@nimbus/shared": "file:../shared",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}
