@@ -17,5 +17,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (game.adminSub !== adminSub) return unauthorized("Not your room");
   if (game.status === "FINISHED") return conflict("Already finished");
   const done = await finishGame(gameId);
-  return ok({ finished: done });
+  // `done === false` means a concurrent caller finished first — the room is
+  // FINISHED either way, so report success with the race noted.
+  if (!done) {
+    const now = await getGame(gameId);
+    return ok({ finished: now?.status === "FINISHED", raceLost: now?.status === "FINISHED" });
+  }
+  return ok({ finished: true });
 };

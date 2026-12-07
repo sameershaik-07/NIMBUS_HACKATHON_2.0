@@ -38,8 +38,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   // Tug orders are assigned at start; quiz order = server order.
   const order = game.gameType === "LIVE_QUIZ" ? [...game.questionIds] : [];
 
+  const countAttr = playerTeam === "A" ? "teamACount" : playerTeam === "B" ? "teamBCount" : null;
   try {
-    const countAttr = playerTeam === "A" ? "teamACount" : playerTeam === "B" ? "teamBCount" : null;
     await ddb.send(
       new TransactWriteCommand({
         TransactItems: [
@@ -86,7 +86,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     );
   } catch (err: unknown) {
     if ((err as { name?: string })?.name === "TransactionCanceledException") {
-      return conflict(`Team ${playerTeam} is full (max ${MAX_TEAM_SIZE})`);
+      return countAttr
+        ? conflict(`Team ${playerTeam} is full (max ${MAX_TEAM_SIZE})`)
+        : conflict("Join failed — please try again");
     }
     console.error("join failed", err);
     return serverError();
