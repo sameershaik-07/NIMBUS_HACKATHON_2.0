@@ -46,21 +46,30 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   let bank: PublicQuestion[] | undefined;
   if (game.gameType === "TUG_OF_WAR" && game.status !== "LOBBY") {
-    const got = await ddb
-      .send(
-        new BatchGetCommand({
-          RequestItems: {
-            [TABLE_NAME]: { Keys: game.questionIds.map((qId) => ({ PK: pk(gameId), SK: skQuestion(qId) })) },
-          },
-        }),
-      )
-      .catch(() => null);
-    const items = ((got?.Responses?.[TABLE_NAME] ?? []) as unknown as QuestionRow[]).map(
-      ({ qId, text, options }) => ({ qId, text, options }),
-    );
+    // BatchGet caps at 100 keys per call — chunk for 200-question banks.
+    const bankRows: QuestionRow[] = [];
+    for (let i = 0; i < game.questionIds.length; i += 100) {
+      const chunk = game.questionIds.slice(i, i + 100);
+      const got = await ddb
+        .send(
+          new BatchGetCommand({
+            RequestItems: {
+              [TABLE_NAME]: { Keys: chunk.map((qId) => ({ PK: pk(gameId), SK: skQuestion(qId) })) },
+            },
+          }),
+        )
+        .catch(() => null);
+      bankRows.push(
+        ...(((got?.Responses?.[TABLE_NAME] ?? []) as unknown as QuestionRow[]).map(({ qId, text, options }) => ({
+          qId,
+          text,
+          options,
+        })) as QuestionRow[]),
+      );
+    }
     // Restore server order for stable UI (player uses their own `order` to index).
     const pos = new Map(game.questionIds.map((id, i) => [id, i]));
-    bank = items.sort((a, b) => (pos.get(a.qId) ?? 0) - (pos.get(b.qId) ?? 0));
+    bank = bankRows.sort((a, b) => (pos.get(a.qId) ?? 0) - (pos.get(b.qId) ?? 0));
   }
 
   const snapshot: PlayerSnapshot = {

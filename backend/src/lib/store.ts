@@ -1,4 +1,4 @@
-import { GetCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer } from "./dynamo.js";
 import { parsePlayerToken, hashSecret, secretsEqual } from "./identity.js";
 
@@ -50,6 +50,34 @@ export async function getPlayer(gameId: string, playerId: string): Promise<Playe
     new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: skPlayer(playerId) } }),
   );
   return (res.Item as PlayerRow | undefined) ?? null;
+}
+
+/**
+ * List ALL players in a room, following pagination. Never truncates at 1 MB —
+ * required for correct leaderboards/finish at 500 players.
+ */
+export async function listPlayers<T = PlayerRow>(
+  gameId: string,
+  projection?: string,
+): Promise<T[]> {
+  const out: T[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const res = await ddb.send(
+      new QueryCommand({
+        TableName: TABLE_NAME,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
+        ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
+        ...(projection
+          ? { ProjectionExpression: projection, ExpressionAttributeNames: { "#n": "name" } }
+          : {}),
+        ...(startKey ? { ExclusiveStartKey: startKey } : {}),
+      }),
+    );
+    out.push(...((res.Items ?? []) as T[]));
+    startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (startKey);
+  return out;
 }
 
 /** Verify `Authorization: Bearer <playerToken>` for /state and /submit. */
