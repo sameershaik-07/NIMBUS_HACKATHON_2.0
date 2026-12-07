@@ -1,0 +1,41 @@
+name: pr-check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce conventional PR titles
+        if: github.event_name == 'pull_request'
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install shared workspace
+        working-directory: shared
+        run: npm ci
+      - name: Backend typecheck + unit tests
+        working-directory: backend
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Python logic + no-leak gates
+        run: |
+          python3 scripts/verify_logic.py
+          python3 scripts/verify_no_leak.py
+      - name: Validate SAM template
+        working-directory: backend
+        run: |
+          pip install aws-sam-cli
+          sam validate --lint
