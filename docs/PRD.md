@@ -73,8 +73,8 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-101 | Exactly two teams, 1–5 players each; server enforces the cap atomically | 6th join to a full team returns 409; concurrent double-joins cannot exceed 5 |
 | FR-102 | On Start, every player receives the full bank in an independently shuffled (Fisher-Yates) order | 2 players × 10 questions → 20 scored submissions; orders differ (probabilistically) per player |
 | FR-103 | Simultaneous self-paced race; no waiting on teammates/opponents | Player B can finish while Player A is on Q2; both scores count |
-| FR-104 | Correct = +N points (default 10) to the player's team and a visible rope pull; wrong = 0 pts, no rope movement | Rope offset = `clamp((B−A) × 4, −100, +100)`; every correct answer moves it |
-| FR-105 | Live rope + team counters + rope-crossing winning animation render **only on the admin screen** | Player WebSocket frames contain no rope events (namespace isolation); player UI shows only team badge, question card, own progress |
+| FR-104 | Correct = +N points (default 10) to the player's team and a visible rope pull; wrong = 0 pts, no rope movement | Rope offset = `clamp((B−A) × 4 / pointsPerQuestion, −100, +100)` — 1 correct answer always pulls 4 units; clamps at ±100 |
+| FR-105 | Live rope + team counters + rope-crossing winning animation render **only on the admin screen** | Player event frames contain winner text only; rope updates, team scores, and full leaderboard travel on the admin channel |
 | FR-106 | Round ends when all players finish, or admin force-finishes, or safety timeout. Highest team score wins; ties broken by lower combined answer time | Forced tie in test → faster team declared winner; `GAME_OVER` broadcast on both channels |
 
 ### 5.3 Game 2 — Live Quiz
