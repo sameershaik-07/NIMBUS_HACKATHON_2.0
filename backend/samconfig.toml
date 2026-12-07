@@ -1,0 +1,13 @@
+version = 0.1
+
+[default]
+[default.deploy]
+[default.deploy.parameters]
+stack_name = "nimbus-arena-dev"
+s3_bucket = "REPLACE-ME-sam-artifacts"
+s3_prefix = "nimbus-arena"
+region = "ap-south-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "FrontendBaseUrl=https://nimbus-arena.example.com ApiKeyExpiryDays=180"
+image_repositories = []
