@@ -1,5 +1,5 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { PutCommand, BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, PutCommand, BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
 import {
   CreateGameRequestSchema,
   type CreateGameResponse,
@@ -70,27 +70,35 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
       // Questions as separate items (avoids 400KB single-item limit).
       const chunkSize = 25;
-      for (let i = 0; i < questions.length; i += chunkSize) {
-        const chunk = questions.slice(i, i + chunkSize);
-        await ddb.send(
-          new BatchWriteCommand({
-            RequestItems: {
-              [TABLE_NAME]: chunk.map((q, j) => ({
-                PutRequest: {
-                  Item: {
-                    PK: pk(gameId),
-                    SK: skQuestion(questionIds[i + j]),
-                    qId: questionIds[i + j],
-                    text: q.text,
-                    options: q.options,
-                    correctOption: q.correctOption,
-                    ttl: ttl24h(),
+      try {
+        for (let i = 0; i < questions.length; i += chunkSize) {
+          const chunk = questions.slice(i, i + chunkSize);
+          await ddb.send(
+            new BatchWriteCommand({
+              RequestItems: {
+                [TABLE_NAME]: chunk.map((q, j) => ({
+                  PutRequest: {
+                    Item: {
+                      PK: pk(gameId),
+                      SK: skQuestion(questionIds[i + j]),
+                      qId: questionIds[i + j],
+                      text: q.text,
+                      options: q.options,
+                      correctOption: q.correctOption,
+                      ttl: ttl24h(),
+                    },
                   },
-                },
-              })),
-            },
-          }),
-        );
+                })),
+              },
+            }),
+          );
+        }
+      } catch (bankErr) {
+        // Don't leave an orphan META with a partial bank — roll back the room.
+        await ddb
+          .send(new DeleteCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: SK_META } }))
+          .catch(() => undefined);
+        throw bankErr;
       }
 
       const res: CreateGameResponse = {
