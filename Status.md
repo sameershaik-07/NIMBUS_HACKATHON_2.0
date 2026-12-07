@@ -4,7 +4,7 @@
 > If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
 > Frontend work is **paused** — do not start `frontend/src/` implementation.
 
-**Region:** ap-south-1 · **Last updated:** 2026-12-07 · **Phase:** backend + GitHub history complete; AWS deploy blocked; OpenCode lean tooling installed
+**Region:** ap-south-1 · **Last updated:** 2026-12-08 · **Phase:** backend hardened; AWS deploy blocked; OpenCode lean tooling installed
 
 ## Phase checklist
 
@@ -32,6 +32,29 @@
 | 9 | `backend/template.yaml` | `Arch` → `Architectures`; API key moved to CLI creation |
 | 10 | `.github/workflows/pr-check.yml` | Install `shared` before `backend`; enforce conventional PR titles |
 
+## Audit hardening (2026-12-08, full file re-read)
+
+| # | Severity | File | Fix |
+|---|---|---|---|
+| 11 | 🔴 deploy | `backend/samconfig.toml` | Removed stale `ApiKeyExpiryDays` override (param no longer exists) |
+| 12 | 🔴 deploy | `backend/template.yaml` | Added `iam:PassRole` on `SchedulerInvokeRole` to `StartFn`/`NextFn` (schedule creation was denied at runtime) |
+| 13 | 🔴 deploy | `backend/template.yaml` | Added `NotificationEmail` parameter for the budget alarm (was hardcoded `admin@example.com`) |
+| 14 | 🟠 logic | `backend/src/handlers/submit.ts` | Added `ttl` to both `A#` answer puts (rooms now fully expire in 24 h) |
+| 15 | 🟠 logic | `shared/types.ts`, `game_math.py`, tests | Normalized rope: `(B−A)×4/pointsPerQuestion` so 1 correct = 4 units at any scoring rate |
+| 16 | 🟠 logic | `shared/types.ts`, `finishGame.ts` | Stripped `teamAScore/teamBScore` from play-channel `GAME_OVER` (FR-105); admin channel keeps them |
+| 17 | 🟠 logic | `shared/types.ts`, `adminGet.ts` | Admin snapshot now includes `correctOption` for the current question (host needs the key) |
+| 18 | 🟠 logic | `submit.ts` | `lastScorerName` now carries the real scorer name (was `""`) |
+| 19 | 🟠 logic | `submit.ts` | Race path re-reads `A#` to tell duplicate-submit from locked-under-us; both paths return `duplicate:true` with recorded score |
+| 20 | 🟠 logic | `submit.ts` | Tug rejects submits from already-`finished` players (closes double-finish overcount) |
+| 21 | 🟠 logic | `createGame.ts` | Rolls back `META` if bank writes fail (no orphan rooms) |
+| 22 | 🟠 logic | `finish.ts` | Race-lost finish reports `{finished:true, raceLost:true}` instead of ambiguous `{finished:false}` |
+| 23 | 🟠 logic | `join.ts` | SOLO-path cancel no longer misreports "Team full" |
+| 24 | 🟡 scale | `store.ts` | New `listPlayers()` follows pagination (leaderboards no longer truncate past 1 MB) — used by `adminGet`, `lock`, `finishGame`, `start` |
+| 25 | 🟡 scale | `lock.ts` | Timeout penalties run concurrently; Q-row fetch is a `GetCommand` |
+| 26 | 🟡 scale | `start.ts` | Per-player order assignment runs concurrently with failure detection |
+| 27 | 🟡 scale | `getState.ts` | Tug bank fetch chunks `BatchGet` at 100 keys (200-question banks work) |
+| 28 | 📝 docs | PRD/SRS/AWS_ACCESS | Rope formula, API-key-via-CLI, `NotificationEmail`, integration-test honesty, §14 duplication, answer key on admin |
+
 ## GitHub contribution history
 
 - Protected `main`; rebase-and-merge only; linear history; 1 approval required (review requested on every PR; owner admin bypass used when the teammate was unavailable).
@@ -49,6 +72,7 @@
 | 2026-12-07 | `sam validate --lint` | valid SAM Template |
 | 2026-12-07 | `aws sts get-caller-identity` | OK → `nimbus-deployer`, region ap-south-1 |
 | 2026-12-07 | Provisioning probes (S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito) | ALL DENIED by org SCP — deploy blocked, $0 spent |
+| 2026-12-08 | Full file audit + hardening (28 fixes: PassRole, A# TTL, rope normalization, FR-105, pagination, doc sync) | typecheck clean, 10/10 vitest, both Python gates PASS, `sam validate --lint` valid |
 | 2026-12-07 | OpenCode lean tooling final: 4 MCPs (aws-knowledge, aws-pricing, context7, playwright) + Superpowers + 4 skills. GitHub MCP dropped by owner decision → `gh` CLI instead (endpoint has no DCR; server env can't resolve `{env:}` headers). `opencode_console` is an internal built-in — not removable via config, cosmetic only. |
 | 2026-12-07 | Design-tooling batch: hallmark + hairline (create/adopt) + unslop skills in `.agents/skills/` (shared via git); Astryx CLI global; Node 22.12.0 → 22.23.5 LTS (machine-level, satisfies Astryx ≥22.13). No `frontend/src` or dependency changes (pause respected). |
 | 2026-12-07 | `21st` CLI installed globally; `21st login` handed to owner (browser callback can't complete from agent session) — run it in a terminal, then `21st whoami` to confirm; MCP wiring after auth. |

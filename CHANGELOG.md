@@ -3,6 +3,21 @@
 All notable changes to NIMBUS Arena are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- Deploy: added `iam:PassRole` for schedule creation; removed stale `ApiKeyExpiryDays`
+  override; budget alarm email is now the `NotificationEmail` parameter.
+- Scoring: `A#` answers carry TTL; tug double-finish overcount closed; duplicate-submit
+  responses unified (`duplicate:true` with recorded score on both paths).
+- Rope: normalized to 4 units per correct answer at any points-per-question rate.
+- Realtime: play-channel `GAME_OVER` carries winner text only (scores/rope admin-only);
+  admin snapshot includes the current answer key; `lastScorerName` populated.
+- Scale: paginated player listing, concurrent lock penalties and order assignment,
+  chunked tug bank fetch.
+- Robustness: orphan-room rollback on bank-write failure; race-lost finish reports success.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added
