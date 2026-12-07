@@ -54,7 +54,7 @@ AWS_REGION=ap-south-1
 ### Step 5 — Revoke when done (important)
 IAM → Users → `nimbus-deployer` → Security credentials → **Deactivate/Delete** the access key,
 or delete the whole user. Also rotate the AppSync API key if the event is over
-(`ApiKeyExpiryDays` parameter, max 365 days).
+(keys expire ≤365 days; set a calendar reminder).
 
 ## Cheaper alternative (if you prefer less than full admin)
 Attach this scoped-down managed set instead of `AdministratorAccess`:

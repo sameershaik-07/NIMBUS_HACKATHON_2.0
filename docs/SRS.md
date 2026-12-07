@@ -67,7 +67,7 @@ publisher over HTTPS with IAM.** Namespace auth modes (set in CloudFormation, no
 |---|---|
 | Contract | `shared/types.ts` + `zod@3` (imported by both ends; schemas reused for runtime validation) |
 | Backend | TypeScript 5.5, Node 22 LTS, arm64; AWS SDK v3 modular clients; `vitest` for unit tests |
-| Realtime | AWS AppSync Events (API + 2 namespaces + 1 API key, all in `template.yaml`) |
+| Realtime | AWS AppSync Events (API + 2 namespaces; player subscribe key created post-deploy via CLI — CloudFormation cannot return the key value) |
 | Compute | 10 Lambda functions (`createGame join getState adminGet start next lock finish submit schedulerLock`) |
 | API | API Gateway HTTP API v2 + Cognito JWT authorizer; player routes public + token-checked in code |
 | DB | DynamoDB on-demand, 1 table, TTL `ttl` = now+24 h |
@@ -166,8 +166,10 @@ Using API Gateway's arrival timestamp (not handler wall-clock) makes Lambda cold
 
 **Tug shuffle:** per-player Fisher–Yates over `questionIds` with `crypto`-seeded RNG in prod, seeded RNG in tests.
 
-**Rope:** `ropeOffset = clamp((teamBScore − teamAScore) × 4, −100, 100)`. Frontend animates from the current offset;
-on `GAME_OVER` the winning side animates across the line + confetti (admin screen only).
+**Rope:** `ropeOffset = clamp((teamBScore − teamAScore) × 4 / pointsPerQuestion, −100, 100)`.
+Normalized so one correct answer always pulls 4 units regardless of points-per-question; the
+frontend animates from the current offset; on `GAME_OVER` the winning side animates across the
+line + confetti (admin screen only — the play channel receives winner text only).
 
 **Ranking:** `score DESC, totalTimeMs ASC`. Quiz non-answerers accrue `+T×1000` ms at lock so they rank below
 anyone who answered. Tug ties break by lower team total time.
@@ -195,7 +197,8 @@ anyone who answered. Tug ties break by lower team total time.
 3. Player identity is a high-entropy secret token, not a client-supplied ID; hashes compared in constant time.
 4. `zod` validation at every boundary (bank, join, submit); nicknames trimmed ≤20 chars; bank ≤200 questions,
    text ≤1 KB/field; banks archived to S3.
-5. API key is subscribe-only (no publish rights) and rotates ≤365 days (`ApiKeyExpiryDays` param).
+5. API key is subscribe-only (no publish rights) and rotates ≤365 days (created post-deploy via
+   `aws appsync create-api-key`; rotation is a calendar reminder, not a stack parameter).
 6. CloudWatch logs: 7-day retention, no PII, no answer keys in player-path logs.
 
 ---
@@ -220,7 +223,7 @@ Method: `scripts/load_test.py` (HTTP submit path) + a WebSocket subscribe probe;
 |---|---|---|
 | Unit | scoring (spec examples 554/506), rope clamp, shuffle distribution, ranking ties, room-code alphabet, token round-trip | `backend/src/lib/game.test.ts` (`vitest run`) + `backend/game_math.py` via `scripts/verify_logic.py` |
 | Contract | no-leak: serialize every `PlayEvent` variant, assert no `correctOption`/`answer`/`key` field | `scripts/verify_no_leak.py` (CI gate) |
-| Integration | join cap (6th → 409), double-submit → `duplicate:true`, lock idempotency, tie-breaks | backend tests against local DynamoDB / stubbed publish |
+| Integration | join cap (6th → 409), double-submit → `duplicate:true`, lock idempotency, tie-breaks | manual rehearsal checklist (automated suite planned) |
 | Load | 100 → 500 simulated players; measure SLOs | `scripts/load_test.py` |
 | Manual | 360 px player flow, projector admin flow, airplane-mode resume, DevTools leak check | rehearsal checklist in PRD §7 |
 
@@ -260,9 +263,11 @@ exists inside the account — fix at the org level or deploy from a personal acc
    first run uses `--guided` to set the SAM artifact bucket). CI equivalent: `.github/workflows/pr-check.yml`
    (typecheck + vitest + python gates + `sam validate --lint`); manual deploy: `deploy-backend.yml`.
 2. Create the admin user: `aws cognito-idp admin-create-user …` + set permanent password (no SES needed).
+   Create the player subscribe key: `aws appsync create-api-key --api-id <EventApiId> --expires <epoch>`.
 3. `cd frontend && npm i && npm run build` with `VITE_*` from stack outputs; sync `dist/` to `SiteBucket`;
    `aws cloudfront create-invalidation --distribution-id … --paths '/*'`.
-4. Rotatepredictably: API key expiry is a stack parameter (`ApiKeyExpiryDays`, ≤365); set a calendar reminder.
+4. Rotate predictably: the player subscribe key expires ≤365 days — set a calendar reminder.
+   Budget alert email is the `NotificationEmail` stack parameter.
 5. Pre-demo: open a dry-run room 60 s before judging (warms Lambda), arm the $1 Budget alarm, start the
    fallback screen-recording.
 6. Rollback: `sam rollback` / previous CloudFront deployment; rooms are ephemeral (TTL 24 h) so no data migration.
@@ -278,14 +283,14 @@ exists inside the account — fix at the org level or deploy from a personal acc
 | Scheduler disabled in region | Admin lock button + early-lock still complete every game; add SQS-delay fallback |
 | Demo network failure | Pre-recorded video + frontend mock mode |
 
-## 14. Verification results (2026-12-07)
+## 15. Verification results (2026-12-07)
 
 | Gate | Result |
 |---|---|
 | `npm run typecheck` | clean |
-| `npm run build` + `vitest run` | build OK; 8/8 tests pass |
+| `npm run build` + `vitest run` | build OK; 10/10 tests pass (incl. normalized rope) |
 | `python3 scripts/verify_logic.py` | PASS (spec 554/506, rope, shuffle, ranking) |
-| `python3 scripts/verify_no_leak.py` | PASS |
+| `python3 scripts/verify_no_leak.py` | PASS (incl. play-channel team-score check) |
 | `sam validate --lint` | valid SAM Template |
 | `aws sts get-caller-identity` | OK (deployment blocked by org SCP — see `Status.md`) |
 
