@@ -76,3 +76,26 @@ Status.md                living tracker: phases, fixes, verification log — upd
 scripts/                 verify_logic.py verify_no_leak.py load_test.py
 .github/workflows/       pr-check.yml (CI gates) + deploy-backend.yml (manual deploy)
 ```
+
+## 8. OpenCode tooling (Buildathon lean setup)
+
+Project config: `opencode.json` (committed; OpenCode v2 format — `plugins` + `mcp.servers`).
+Secrets stay in shell env (`export GITHUB_PAT=...`), never in `opencode.json`.
+
+| Need | Tool | Notes |
+|---|---|---|
+| Spec→plan→TDD workflow | Superpowers plugin | Loads automatically; brainstorm before features, systematic-debugging before fixes |
+| Live library/framework docs | Context7 MCP | Query before writing boilerplate or stating API facts |
+| AWS docs + serverless patterns | AWS Knowledge MCP | Query before writing SAM/IAM/AppSync config |
+| Cost justification for judges | AWS Pricing MCP (`uvx`) | Requires `uv`; record cost breakdown in `README.md` |
+| Mobile + multi-tab sync tests | Playwright MCP | 390×844 viewport, no h-overflow; 1 admin + 2 player contexts |
+| PRs, reviews, issues | `gh` CLI (already authed) — GitHub MCP dropped: endpoint has no DCR for OAuth and server env can't resolve `{env:}` headers |
+| Game mechanics guardrails | `.opencode/skills/nimbus-rules` | Rope/leaderboard = admin-only; `500 + time_left` quiz scoring |
+| UI craft + React perf + a11y | `.agents/skills/` (`frontend-design`, `vercel-react-best-practices`, `web-design-guidelines`) + `skills-lock.json` | Consult on any future frontend work (currently paused) |
+| Astryx design system | Global CLI (`npm i -g @astryxdesign/cli`, needs Node ≥22.13) | React 19 + StyleX; do NOT run `astryx init` or add project deps until frontend pause lifts; use `astryx docs/search` + Context7 for API facts |
+| 21st Dev components | CLI installed globally (`21st`, logged in); MCP `21st-dev` connected via per-machine global config (Find+Generate tools only via `x-21st-tools: core`) | Token in `~/.config/21st/auth.json` → `Authorization` header in `~/.config/opencode/opencode.jsonc` (never in repo); if MCP auth fails later, re-run `21st login` and ask agent to re-wire; search free, `get_component`/generate paid |
+| Anti-slop build skill | `.agents/skills/hallmark` | `/hallmark <prompt>`; 50 themes, sloplint browser gates via Playwright MCP |
+| Interactive figures | `.agents/skills/hairline-create` + `hairline-adopt` | Agent skills that draw pointer-reactive figures; npm package (`@lucasmarkes/hairline`) only when frontend resumes |
+| Redline review skill | `.agents/skills/unslop` | `/unslop <screen>` audit-then-edit passes; CC-BY-4.0 — credit Damir Sokolovsky + link repo when sharing output; story video needs ffmpeg |
+
+Verification gate for tooling changes: `opencode mcp list` shows connected; skill tool lists all 4 project skills.
