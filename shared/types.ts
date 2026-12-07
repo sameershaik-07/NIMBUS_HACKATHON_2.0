@@ -177,6 +177,8 @@ export interface AdminSnapshot {
   ropeOffset?: number;
   leaderboard: LeaderboardEntry[];
   seq: number;
+  /** Current question for the admin header — includes the answer key (admin-only). */
+  currentQuestion?: PublicQuestion & { correctOption: OptionKey };
 }
 
 // ---------------------------------------------------------------- events (server -> client, monotonic seq)
@@ -201,10 +203,8 @@ export type PlayEvent =
   | {
       type: "GAME_OVER";
       winnerText: string;
-      // tug only:
+      // tug only (scores/rope stay on the admin channel per FR-105):
       winningTeam?: "A" | "B";
-      teamAScore?: number;
-      teamBScore?: number;
     };
 
 export type AdminEvent =
@@ -242,10 +242,12 @@ export function quizPointsForAnswer(args: {
   return QUIZ_BASE_POINTS + Math.max(0, Math.round(timeLimitSec - elapsedSec));
 }
 
-/** Rope offset in [-100, 100]. Positive = Team B pulling, negative = Team A. */
-export function ropeOffset(teamAScore: number, teamBScore: number): number {
+/** Rope offset in [-100, 100]. Positive = Team B pulling, negative = Team A.
+ * Normalized by points per question so 1 correct answer always pulls 4 units. */
+export function ropeOffset(teamAScore: number, teamBScore: number, pointsPerQuestion = 10): number {
+  const perQ = pointsPerQuestion > 0 ? pointsPerQuestion : 10;
   const diff = teamBScore - teamAScore;
-  const offset = diff * 4; // 1 correct (=10pts) pulls 4 units; visibly moves every answer
+  const offset = (diff * 4) / perQ;
   return Math.max(-100, Math.min(100, offset));
 }
 

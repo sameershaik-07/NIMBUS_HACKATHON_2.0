@@ -48,7 +48,12 @@ else:
         else:
             print(f"[ok] PlayEvent {vtype} carries no answer field")
 
-# 2. Backend: only lock.ts may publish QUESTION_LOCKED with correctOption
+# 1c. Play GAME_OVER must not carry team scores/rope (FR-105: admin-only visuals)
+play_section = shared.split("export type PlayEvent")[1].split("export type AdminEvent")[0]
+if re.search(r"teamAScore|teamBScore|ropeOffset", play_section):
+    fail("PlayEvent carries team scores/rope (admin-only per FR-105)")
+else:
+    print("[ok] PlayEvent carries no team scores/rope")
 for path in sorted((ROOT / "backend" / "src").rglob("*.ts")):
     text = path.read_text()
     if "correctOption" in text:
