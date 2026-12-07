@@ -23,9 +23,10 @@ def quiz_points_for_answer(correct: bool, elapsed_ms: float, time_limit_sec: flo
     return QUIZ_BASE_POINTS + max(0, round(time_limit_sec - elapsed_sec))
 
 
-def rope_offset(team_a_score: float, team_b_score: float) -> float:
+def rope_offset(team_a_score: float, team_b_score: float, points_per_question: float = 10) -> float:
+    per_q = points_per_question if points_per_question > 0 else 10
     diff = team_b_score - team_a_score
-    return max(-100, min(100, diff * 4))
+    return max(-100, min(100, (diff * 4) / per_q))
 
 
 def shuffled(arr: list, seed: int | None = None) -> list:

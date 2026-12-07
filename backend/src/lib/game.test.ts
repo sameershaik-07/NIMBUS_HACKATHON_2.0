@@ -22,10 +22,17 @@ describe("quizPointsForAnswer (problem-statement examples)", () => {
   });
 });
 
-describe("ropeOffset", () => {
-  it("is neutral at 0-0 and clamps at +-100", () => {
+describe("ropeOffset (normalized: 1 correct answer = 4 units)", () => {
+  it("moves 4 units per correct answer at default 10 pts/question", () => {
+    expect(ropeOffset(10, 0)).toBe(-4);
+    expect(ropeOffset(0, 10)).toBe(4);
     expect(ropeOffset(0, 0)).toBe(0);
-    expect(ropeOffset(10, 0)).toBe(-40);
+  });
+  it("scales with custom points per question", () => {
+    expect(ropeOffset(5, 0, 5)).toBe(-4);
+    expect(ropeOffset(0, 20, 5)).toBe(16);
+  });
+  it("clamps at +-100", () => {
     expect(ropeOffset(0, 1000)).toBe(100);
     expect(ropeOffset(1000, 0)).toBe(-100);
   });

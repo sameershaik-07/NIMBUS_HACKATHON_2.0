@@ -28,9 +28,10 @@ check("quiz wrong", quiz_points_for_answer(False, 1000, 60), 0)
 check("quiz timeout", quiz_points_for_answer(True, 61_000, 60), 0)
 check("quiz grace boundary", quiz_points_for_answer(True, 60_400, 60), 500)
 
-# Rope
+# Rope (normalized: 1 correct answer = 4 units at 10 pts/question)
 check("rope neutral", rope_offset(0, 0), 0)
-check("rope A leads 10", rope_offset(10, 0), -40)
+check("rope A leads 10pts", rope_offset(10, 0), -4)
+check("rope custom ppq", rope_offset(5, 0, 5), -4)
 check("rope clamp", rope_offset(0, 1000), 100)
 
 # Shuffle keeps all elements, deterministic with seed
