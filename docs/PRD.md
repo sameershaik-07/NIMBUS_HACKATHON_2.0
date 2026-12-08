@@ -38,7 +38,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 2. Students scan, enter nicknames, pick Team A/B (live counts shown; warn if unbalanced).
 3. Admin clicks **Start** → every player gets the full bank in their own shuffled order.
 4. Players race simultaneously. Admin screen shows the rope pulling live with each correct answer.
-5. When all players finish (or admin force-finishes), the rope-crossing animation + winner banner play **on the admin screen only**.
+5. When all players finish (or admin force-finishes), the rope-crossing animation + winner banner play on the admin screen and on player phones (same canvas).
 
 ### J2 — Admin runs a Live Quiz round
 1. Admin logs in → creates a Quiz room with a time limit (60 s / 120 s) → uploads bank → shows QR.
@@ -74,7 +74,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-102 | On Start, every player receives the full bank in an independently shuffled (Fisher-Yates) order | 2 players × 10 questions → 20 scored submissions; orders differ (probabilistically) per player |
 | FR-103 | Simultaneous self-paced race; no waiting on teammates/opponents | Player B can finish while Player A is on Q2; both scores count |
 | FR-104 | Correct = +N points (default 10) to the player's team and a visible rope pull; wrong = 0 pts, no rope movement | Rope offset = `clamp((B−A) × 4 / pointsPerQuestion, −100, +100)` — 1 correct answer always pulls 4 units; clamps at ±100 |
-| FR-105 | Live rope + team counters + rope-crossing winning animation render **only on the admin screen** | Player event frames contain winner text only; rope updates, team scores, and full leaderboard travel on the admin channel |
+| FR-105 | Live rope renders on the admin projector **and** on player phones (same canvas, phones read-only); full leaderboard + answer key stay admin-only | Player event frames carry `ROPE_UPDATE` (scores + offset, no answers) and winner text only |
 | FR-106 | Round ends when all players finish, or admin force-finishes, or safety timeout. Highest team score wins; ties broken by lower combined answer time | Forced tie in test → faster team declared winner; `GAME_OVER` broadcast on both channels |
 
 ### 5.3 Game 2 — Live Quiz

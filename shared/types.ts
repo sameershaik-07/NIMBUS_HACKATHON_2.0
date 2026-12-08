@@ -203,8 +203,17 @@ export type PlayEvent =
   | {
       type: "GAME_OVER";
       winnerText: string;
-      // tug only (scores/rope stay on the admin channel per FR-105):
+      // tug only (team scores stay on the admin channel):
       winningTeam?: "A" | "B";
+    }
+  | {
+      // Tug rope sync for player phones (Doomsday Arena: same rope everywhere).
+      // Scores only — never answers; safe pre-lock.
+      type: "ROPE_UPDATE";
+      teamAScore: number;
+      teamBScore: number;
+      ropeOffset: number;
+      lastScorerName: string;
     };
 
 export type AdminEvent =

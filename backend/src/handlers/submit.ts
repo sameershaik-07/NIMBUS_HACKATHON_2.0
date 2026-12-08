@@ -9,7 +9,7 @@ import {
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, skAnswer, ttl24h } from "../lib/dynamo.js";
 import { authPlayer, getGame } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
-import { publishAdmin } from "../lib/events.js";
+import { publishAdmin, publishPlay } from "../lib/events.js";
 import { handler as lockHandler } from "./lock.js";
 import { finishGame } from "../lib/finishGame.js";
 
@@ -256,14 +256,19 @@ async function submitTug(
   const seq = fresh?.seq ?? game.seq + 1;
 
   if (correct && fresh) {
-    publishAdmin(gameId, seq, {
-      type: "ROPE_UPDATE",
+    // Rope sync goes to BOTH channels (Doomsday Arena: same rope on
+    // projector and phones). Scores only — never answers.
+    const rope = {
+      type: "ROPE_UPDATE" as const,
       teamAScore: fresh.teamAScore,
       teamBScore: fresh.teamBScore,
       ropeOffset: ropeOffset(fresh.teamAScore, fresh.teamBScore, game.pointsPerQuestion),
       lastScorerName: player.name,
       lastScorerTeam: player.team as "A" | "B",
-    }).catch((e) => console.error("publish rope failed", e));
+    };
+    publishAdmin(gameId, seq, rope).catch((e) => console.error("publish rope failed", e));
+    const { lastScorerTeam: _t, ...playRope } = rope;
+    publishPlay(gameId, seq, playRope).catch((e) => console.error("publish rope play failed", e));
   }
 
   if (fresh && fresh.playersFinished >= fresh.playerCount && fresh.status === "ACTIVE") {
