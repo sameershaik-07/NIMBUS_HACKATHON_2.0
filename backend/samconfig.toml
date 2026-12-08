@@ -4,7 +4,7 @@ version = 0.1
 [default.deploy]
 [default.deploy.parameters]
 stack_name = "nimbus-arena-dev"
-s3_bucket = "REPLACE-ME-sam-artifacts"
+s3_bucket = "nimbus-arena-sam-991191957120"
 s3_prefix = "nimbus-arena"
 region = "ap-south-1"
 confirm_changeset = true
