@@ -188,10 +188,15 @@ export const mockApi = {
     if (r.gameType === "TUG_OF_WAR" && correct) {
       const a = r.players.filter((x) => x.team === "A").reduce((s, x) => s + x.score, 0);
       const b = r.players.filter((x) => x.team === "B").reduce((s, x) => s + x.score, 0);
+      const off = ropeOffset(a, b, r.pointsPerQuestion);
       emitAdmin(code, {
         type: "ROPE_UPDATE", teamAScore: a, teamBScore: b,
-        ropeOffset: ropeOffset(a, b, r.pointsPerQuestion),
+        ropeOffset: off,
         lastScorerName: p.name, lastScorerTeam: p.team === "SOLO" ? "A" : p.team,
+      });
+      emitPlay(code, {
+        type: "ROPE_UPDATE", teamAScore: a, teamBScore: b,
+        ropeOffset: off, lastScorerName: p.name,
       });
     }
     r.seq += 1;
@@ -206,6 +211,53 @@ export const mockApi = {
     emitAdmin(code, {
       type: "LEADERBOARD_UPDATE",
       leaderboard: rankPlayers(r.players.map((p) => ({ playerId: p.playerId, name: p.name, score: p.score, totalTimeMs: p.totalTimeMs }))),
+    });
+  },
+
+  next(code: string): void {
+    const r = room(code);
+    if (r.status === "FINISHED") return;
+    if (r.index + 1 >= SAMPLE.length) {
+      mockApi.finish(code);
+      return;
+    }
+    r.index += 1;
+    r.status = "ACTIVE";
+    r.startedAt = Date.now();
+    r.deadlineMs = Date.now() + r.timeLimitSec * 1000;
+    if (r.gameType === "LIVE_QUIZ") {
+      emitPlay(code, {
+        type: "QUESTION_PUSHED", qId: SAMPLE[r.index].qId, index: r.index,
+        text: SAMPLE[r.index].text, options: SAMPLE[r.index].options,
+        timeLimitSec: r.timeLimitSec, deadlineMs: r.deadlineMs,
+      });
+    } else {
+      emitPlay(code, { type: "GAME_STARTED", gameType: r.gameType, questionCount: SAMPLE.length });
+    }
+  },
+
+  finish(code: string): void {
+    const r = room(code);
+    if (r.status === "FINISHED") return;
+    r.status = "FINISHED";
+    const board = rankPlayers(r.players.map((p) => ({ playerId: p.playerId, name: p.name, score: p.score, totalTimeMs: p.totalTimeMs })));
+    const a = r.players.filter((x) => x.team === "A").reduce((s, x) => s + x.score, 0);
+    const b = r.players.filter((x) => x.team === "B").reduce((s, x) => s + x.score, 0);
+    const winnerText =
+      r.gameType === "TUG_OF_WAR"
+        ? a === b
+          ? "Dead tie! Both sides hold the line."
+          : a > b
+            ? "HEROES take the rope!"
+            : "DOOM takes the rope!"
+        : board.length > 0
+          ? `${board[0].name} takes the crown!`
+          : "Quiz complete!";
+    emitPlay(code, { type: "GAME_OVER", winnerText, ...(r.gameType === "TUG_OF_WAR" ? { winningTeam: (a >= b ? "A" : "B") as "A" | "B" } : {}) });
+    emitAdmin(code, {
+      type: "GAME_OVER", winnerText,
+      ...(r.gameType === "TUG_OF_WAR" ? { winningTeam: (a >= b ? "A" : "B") as "A" | "B", teamAScore: a, teamBScore: b } : {}),
+      leaderboard: board,
     });
   },
 
