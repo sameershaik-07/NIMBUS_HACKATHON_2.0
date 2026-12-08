@@ -39,59 +39,85 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const order = game.gameType === "LIVE_QUIZ" ? [...game.questionIds] : [];
 
   const countAttr = playerTeam === "A" ? "teamACount" : playerTeam === "B" ? "teamBCount" : null;
-  try {
-    await ddb.send(
-      new TransactWriteCommand({
-        TransactItems: [
-          {
-            Put: {
-              TableName: TABLE_NAME,
-              Item: {
-                PK: pk(gameId),
-                SK: skPlayer(playerId),
-                playerId,
-                name: nickname,
-                team: playerTeam,
-                score: 0,
-                totalTimeMs: 0,
-                order,
-                answeredCount: 0,
-                finished: false,
-                lastStepAt: now,
-                tokenHash: hashSecret(secret),
-                ttl: ttl24h(),
+  // Concurrent joins to the same room can transaction-conflict on META even when
+  // no condition fails (DynamoDB optimistic locking). Retry those; only a
+  // ConditionalCheckFailed on the META update means the team is genuinely full.
+  let joinOutcome: "ok" | "conflict" = "ok";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Put: {
+                TableName: TABLE_NAME,
+                Item: {
+                  PK: pk(gameId),
+                  SK: skPlayer(playerId),
+                  playerId,
+                  name: nickname,
+                  team: playerTeam,
+                  score: 0,
+                  totalTimeMs: 0,
+                  order,
+                  answeredCount: 0,
+                  finished: false,
+                  lastStepAt: now,
+                  tokenHash: hashSecret(secret),
+                  ttl: ttl24h(),
+                },
+                ConditionExpression: "attribute_not_exists(PK)",
               },
-              ConditionExpression: "attribute_not_exists(PK)",
             },
-          },
-          {
-            Update: {
-              TableName: TABLE_NAME,
-              Key: { PK: pk(gameId), SK: SK_META },
-              UpdateExpression: countAttr
-                ? "ADD playerCount :one, #seq :one SET #count = if_not_exists(#count, :zero) + :one"
-                : "ADD playerCount :one, #seq :one",
-              ...(countAttr
-                ? {
-                    ConditionExpression: `if_not_exists(#count, :zero) < :max`,
-                    ExpressionAttributeNames: { "#seq": "seq", "#count": countAttr },
-                  }
-                : { ExpressionAttributeNames: { "#seq": "seq" } }),
-              ExpressionAttributeValues: { ":one": 1, ":zero": 0, ":max": MAX_TEAM_SIZE },
-              ReturnValuesOnConditionCheckFailure: "ALL_OLD",
+            {
+              Update: {
+                TableName: TABLE_NAME,
+                Key: { PK: pk(gameId), SK: SK_META },
+                UpdateExpression: countAttr
+                  ? "ADD playerCount :one, #seq :one SET #count = if_not_exists(#count, :zero) + :one"
+                  : "ADD playerCount :one, #seq :one",
+                ...(countAttr
+                  ? {
+                      // if_not_exists is illegal in ConditionExpression — spell out the null case.
+                      ConditionExpression: `attribute_not_exists(#count) OR #count < :max`,
+                      ExpressionAttributeNames: { "#seq": "seq", "#count": countAttr },
+                    }
+                  : { ExpressionAttributeNames: { "#seq": "seq" } }),
+                ExpressionAttributeValues: countAttr
+                  ? { ":one": 1, ":zero": 0, ":max": MAX_TEAM_SIZE }
+                  : { ":one": 1 },
+                ReturnValuesOnConditionCheckFailure: "ALL_OLD",
+              },
             },
-          },
-        ],
-      }),
-    );
-  } catch (err: unknown) {
-    if ((err as { name?: string })?.name === "TransactionCanceledException") {
-      return countAttr
-        ? conflict(`Team ${playerTeam} is full (max ${MAX_TEAM_SIZE})`)
-        : conflict("Join failed — please try again");
+          ],
+        }),
+      );
+      joinOutcome = "ok";
+      break;
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name !== "TransactionCanceledException") {
+        console.error("join failed", err);
+        return serverError();
+      }
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+      // META update is TransactItems[1]; ConditionalCheckFailed there = team genuinely full.
+      if (countAttr && (reasons[1]?.Code === "ConditionalCheckFailed" || reasons.length === 0)) {
+        joinOutcome = "conflict";
+        break;
+      }
+      if (attempt === 2) {
+        // Retries exhausted — same user-facing result as before (client retries).
+        joinOutcome = "conflict";
+        break;
+      }
+      // Transient write-write conflict on META — back off and retry.
+      await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
     }
-    console.error("join failed", err);
-    return serverError();
+  }
+  if (joinOutcome === "conflict") {
+    return countAttr
+      ? conflict(`Team ${playerTeam} is full (max ${MAX_TEAM_SIZE})`)
+      : conflict("Join failed — please try again");
   }
 
   const updated = await getGame(gameId);
