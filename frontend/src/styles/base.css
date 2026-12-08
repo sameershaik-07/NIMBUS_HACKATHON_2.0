@@ -1,5 +1,6 @@
 /* NIMBUS Arena — mobile-first base. Player flows target 360px, no horizontal scroll. */
 @import "./tokens.css";
+@import "./doomsday.css";
 
 html,
 body {
@@ -38,6 +39,7 @@ h3 {
   min-width: 0;
   line-height: 1.05;
   margin: 0;
+  text-wrap: balance;
 }
 
 p {
@@ -79,8 +81,16 @@ p {
 }
 
 .btn:disabled {
-  opacity: 0.45;
-  cursor: default;
+  opacity: 0.55;
+  background: var(--paper-dim);
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.btn:active:not(:disabled),
+.opt:active:not(:disabled) {
+  filter: brightness(0.96);
 }
 
 .btn-secondary {
@@ -106,7 +116,7 @@ select {
   padding: 10px 12px;
   border-radius: var(--radius-small);
   border: 2px solid var(--ink);
-  background: #fff;
+  background: var(--card);
 }
 
 label {
@@ -129,7 +139,7 @@ label {
   padding: 12px 14px;
   border-radius: var(--radius-small);
   border: 2px solid var(--ink);
-  background: #fff;
+  background: var(--card);
   cursor: pointer;
 }
 
@@ -139,17 +149,17 @@ label {
 
 .opt-picked {
   border-color: var(--gold);
-  background: #fdf3dd;
+  background: var(--gold-wash);
 }
 
 .opt-correct {
   border-color: var(--good);
-  background: #e3f2e7;
+  background: var(--good-wash);
 }
 
 .opt-wrong {
   border-color: var(--bad);
-  background: #f9e4e1;
+  background: var(--bad-wash);
 }
 
 .kv {
@@ -167,7 +177,7 @@ label {
   font-size: 14px;
   padding: 4px 10px;
   border-radius: 999px;
-  color: #fff;
+  color: var(--card);
 }
 
 .team-a-tag {

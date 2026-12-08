@@ -1,109 +1,90 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useParams } from "react-router-dom";
-import { QRCodeSVG } from "qrcode.react";
-import type { AdminEvent, AdminSnapshot } from "../../../shared/types";
-import { api, loadAdminJwt, saveAdminJwt } from "../lib/api";
+import type { AdminEvent } from "../../../shared/types";
+import { api, loadAdminJwt } from "../lib/api";
+import { sfx } from "../lib/sounds";
+import { haptics } from "../lib/haptics";
+import { isMockMode, useAdminSnapshot } from "../lib/useAdminSnapshot";
+import { useRealtime } from "../lib/useRealtime";
+import { mockApi } from "../lib/mock";
+import { fighterById } from "../game/characters";
+import { TugArena } from "../components/arena/TugArena";
+import { LobbyPanel } from "../components/admin/LobbyPanel";
+import { QuizBoard } from "../components/admin/QuizBoard";
+import { ControlsBar } from "../components/admin/ControlsBar";
+import { GoldenDraw } from "../components/admin/GoldenDraw";
+import { WinnerOverlay } from "../components/common/WinnerOverlay";
 
-function saveAdminJwtSafe(jwt: string): void {
-  try {
-    saveAdminJwt(jwt);
-  } catch {
-    /* ignore */
-  }
-}
-import { subscribe } from "../lib/events";
-import { isMockMode, mockApi, mockSubscribe } from "../lib/mock";
-import { TugArena } from "../components/admin/TugArena";
+type Tab = "arena" | "lobby" | "board";
 
 export function AdminRoom() {
   const { roomCode = "" } = useParams();
   const code = roomCode.toUpperCase();
-  const [snap, setSnap] = useState<AdminSnapshot | null>(null);
-  const [err, setErr] = useState("");
+  const { snap, err, refresh } = useAdminSnapshot(code);
+  const [tab, setTab] = useState<Tab>("arena");
   const [busy, setBusy] = useState("");
+  const [actErr, setActErr] = useState("");
   const [rope, setRope] = useState({ a: 0, b: 0, offset: 0, scorer: "" });
   const [progress, setProgress] = useState({ answered: 0, total: 0 });
-  const joinUrl = `${window.location.origin}/join/${code}`;
+  const [winnerText, setWinnerText] = useState("");
+  const [golden, setGolden] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    let jwt = loadAdminJwt();
-    if (!jwt && isMockMode()) {
-      jwt = "MOCK-ADMIN"; // mock rooms are explicitly offline — no login needed
-      saveAdminJwtSafe(jwt);
-    }
-    if (!jwt) {
-      setErr("Admin session expired — sign in again from /admin.");
-      return;
-    }
-    try {
-      const s = isMockMode() ? mockApi.adminSnapshot(code) : await api.adminSnapshot(code, jwt);
-      setSnap(s);
-      if (s.teamA && s.teamB) {
-        setRope((r) => ({
-          a: s.teamA.score,
-          b: s.teamB.score,
-          offset: s.ropeOffset ?? r.offset,
-          scorer: r.scorer,
-        }));
-      }
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't load the room.");
-    }
-  }, [code]);
-
-  useEffect(() => {
-    void refresh();
-    const t = setInterval(() => void refresh(), 2000);
-    const onEvent = (e: AdminEvent) => {
+  const onEvent = useCallback(
+    (e: AdminEvent) => {
       if (e.type === "ROPE_UPDATE") {
         setRope({ a: e.teamAScore, b: e.teamBScore, offset: e.ropeOffset, scorer: e.lastScorerName });
+        sfx.pull();
+        haptics.teamScore();
       } else if (e.type === "ANSWER_PROGRESS") {
         setProgress({ answered: e.answered, total: e.total });
-      } else if (e.type === "PLAYER_JOINED" || e.type === "LEADERBOARD_UPDATE" || e.type === "GAME_OVER") {
-        void refresh();
+      } else if (e.type === "GAME_OVER") {
+        setWinnerText(e.winnerText);
+        sfx.win();
+        haptics.win();
       }
-    };
-    let unsub: () => void;
-    if (isMockMode()) {
-      unsub = mockSubscribe("admin", code, 0, (_seq, e) => onEvent(e as AdminEvent));
-    } else {
-      const jwt = loadAdminJwt() ?? "";
-      unsub = subscribe({
-        channel: "admin",
-        gameId: code,
-        fromSeq: 0,
-        jwt,
-        onEvent: ({ event }) => onEvent(event as AdminEvent),
-        onGap: () => void refresh(),
-      });
-    }
-    return () => {
-      clearInterval(t);
-      unsub();
-    };
-  }, [code, refresh]);
+      void refresh();
+    },
+    [refresh],
+  );
 
-  async function act(label: string, fn: () => Promise<unknown>): Promise<void> {
-    const jwt = loadAdminJwt();
-    if (!jwt) {
-      setErr("Admin session expired — sign in again from /admin.");
-      return;
-    }
+  useRealtime({
+    channel: "admin",
+    gameId: code,
+    ...(isMockMode() ? {} : { jwt: loadAdminJwt() ?? undefined }),
+    onEvent: (e) => onEvent(e as AdminEvent),
+    onSnapshot: () => void refresh(),
+  });
+
+  async function act(label: "start" | "next" | "lock" | "finish"): Promise<void> {
     setBusy(label);
-    setErr("");
+    setActErr("");
+    sfx.tap();
     try {
-      await fn();
+      if (isMockMode()) {
+        if (label === "start") mockApi.start(code);
+        else if (label === "lock") mockApi.lock(code);
+        else if (label === "next") mockApi.next(code);
+        else mockApi.finish(code);
+      } else {
+        const jwt = loadAdminJwt() ?? "";
+        if (label === "start") await api.start(code, jwt);
+        else if (label === "lock") await api.lock(code, snap?.currentQuestionIndex ?? 0, jwt);
+        else if (label === "next") await api.next(code, jwt);
+        else await api.finish(code, jwt);
+      }
       await refresh();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : `${label} failed.`);
+      setActErr(e instanceof Error ? e.message : `${label} failed.`);
     } finally {
       setBusy("");
     }
   }
 
-  const jwt = loadAdminJwt() ?? "";
+  const joinUrl = `${window.location.origin}/join/${code}`;
   const unbalanced =
-    snap && snap.gameType === "TUG_OF_WAR" && Math.abs(snap.teamA.count - snap.teamB.count) >= 2;
+    !!snap && snap.gameType === "TUG_OF_WAR" && Math.abs(snap.teamA.count - snap.teamB.count) >= 2;
+  const finished = snap?.status === "FINISHED" || winnerText !== "";
+  const goldenName = golden ? fighterName(golden) : null;
 
   return (
     <main className="wrap-admin">
@@ -113,14 +94,23 @@ export function AdminRoom() {
           {snap.gameType === "TUG_OF_WAR" ? "Tug of War" : "Live Quiz"} · {snap.status} · {snap.playerCount} players
         </p>
       )}
-      <div className="card">
-        <h2>Lobby</h2>
-        <QRCodeSVG value={joinUrl} size={180} />
-        <p>{joinUrl}</p>
-        {unbalanced && <p role="alert">Teams look unbalanced — ask players to even out before Start.</p>}
+
+      <div className="tabbar" role="tablist" aria-label="Arena views">
+        {(["arena", "lobby", "board"] as Tab[]).map((t) => (
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            type="button"
+            className={`tab ${tab === t ? "tab-on" : ""}`}
+            onClick={() => setTab(t)}
+          >
+            {t === "arena" ? "Arena" : t === "lobby" ? "Lobby" : "Board"}
+          </button>
+        ))}
       </div>
 
-      {snap?.gameType === "TUG_OF_WAR" && (
+      {tab === "arena" && snap?.gameType === "TUG_OF_WAR" && (
         <div className="card" style={{ marginTop: 12 }}>
           <h2>Rope</h2>
           <TugArena
@@ -133,49 +123,72 @@ export function AdminRoom() {
         </div>
       )}
 
-      {snap?.gameType === "LIVE_QUIZ" && (
+      {tab === "arena" && snap?.gameType === "LIVE_QUIZ" && (
         <div className="card" style={{ marginTop: 12 }}>
-          <h2>Board</h2>
-          <div className="kv">
-            <span>
-              Answered {progress.answered}/{progress.total || snap.playerCount}
-            </span>
-            <span>
-              Q{(snap.currentQuestionIndex ?? -1) + 1}/{snap.questionCount}
-            </span>
-          </div>
-          <ol>
-            {snap.leaderboard.slice(0, 10).map((l) => (
-              <li key={l.playerId}>
-                {l.rank}. {l.name} — {l.score} pts ({Math.round(l.totalTimeMs / 100) / 10}s)
-              </li>
-            ))}
-          </ol>
+          <h2>Arena</h2>
+          <p>Quiz runs on the players&apos; phones — watch the Board tab for the live standings.</p>
         </div>
       )}
 
-      <div className="card" style={{ marginTop: 12 }}>
-        <h2>Controls</h2>
-        <div className="opt-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <button className="btn" disabled={!!busy} onClick={() => void act("start", () => (isMockMode() ? Promise.resolve(mockApi.start(code)) : api.start(code, jwt)))}>
-            {busy === "start" ? "…" : "Start"}
-          </button>
-          <button className="btn btn-secondary" disabled={!!busy} onClick={() => void act("next", () => api.next(code, jwt))}>
-            {busy === "next" ? "…" : "Next"}
-          </button>
-          <button
-            className="btn btn-secondary"
-            disabled={!!busy}
-            onClick={() => void act("lock", () => api.lock(code, snap?.currentQuestionIndex ?? 0, jwt))}
-          >
-            {busy === "lock" ? "…" : "Reveal / lock"}
-          </button>
-          <button className="btn btn-secondary" disabled={!!busy} onClick={() => void act("finish", () => api.finish(code, jwt))}>
-            {busy === "finish" ? "…" : "Finish"}
-          </button>
+      {tab === "lobby" && (
+        <div style={{ marginTop: 12 }}>
+          <LobbyPanel
+            code={code}
+            joinUrl={joinUrl}
+            playerCount={snap?.playerCount ?? 0}
+            teamA={snap?.teamA.count ?? 0}
+            teamB={snap?.teamB.count ?? 0}
+            unbalanced={!!unbalanced}
+            status={snap?.status ?? "…"}
+          />
         </div>
-        {err && <p role="alert">{err}</p>}
+      )}
+
+      {tab === "board" && snap && (
+        snap.gameType === "LIVE_QUIZ" ? (
+          <QuizBoard snap={snap} answered={progress.answered} total={progress.total} />
+        ) : (
+          <div className="card" style={{ marginTop: 12 }}>
+            <h2>Board</h2>
+            <div className="kv">
+              <span>
+                <span className="team-a-tag">Heroes {rope.a}</span>
+              </span>
+              <span>
+                <span className="team-b-tag">Doom {rope.b}</span>
+              </span>
+            </div>
+          </div>
+        )
+      )}
+
+      <div style={{ marginTop: 12 }}>
+        <ControlsBar
+          busy={busy}
+          onStart={() => void act("start")}
+          onNext={() => void act("next")}
+          onLock={() => void act("lock")}
+          onFinish={() => void act("finish")}
+        />
       </div>
+
+      {finished && (
+        <GoldenDraw
+          onDraw={(id) => {
+            setGolden(id);
+            sfx.win();
+          }}
+        />
+      )}
+
+      {(err || actErr) && <p role="alert">{err || actErr}</p>}
+      {finished && winnerText && <WinnerOverlay text={winnerText} golden={goldenName} />}
     </main>
   );
+}
+
+function fighterName(id: string | null): string | null {
+  if (!id) return null;
+  const f = fighterById(id);
+  return `${f.name}, ${f.title}`;
 }

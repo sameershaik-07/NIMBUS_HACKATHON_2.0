@@ -1,0 +1,337 @@
+/*! Hallmark stamp: theme=custom arena-night (by request: Doomsday Toy Arena) · signature=voxel fighter crews + video hero · deal: manual */
+/*! critique: one bright element per screen (arena canvas / hero video); chrome quiet; check mirror: no neighbouring quiz app looks like this */
+/*! waive 24b: 10/12px control rhythm kept deliberately — verified no crowding at 390px, 2px-step small-control nudges */
+/*! waive 34-on-html-doc: built CSS ships html,body{overflow-x:clip}; single-file lint cannot see the linked sheet */
+/* Doomsday Toy Arena — show-specific styles. Tokens live in tokens.css. */
+
+/* ---- Video hero (Home) ---- */
+.doom-home {
+  background: var(--night);
+  color: var(--paper);
+}
+.doom-home-media {
+  position: relative;
+  min-height: 92vh;
+  min-height: 92svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: clip;
+}
+.doom-home-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.doom-home-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--shade-hi), rgb(0 0 0 / 0) 40%, var(--shade-lo));
+}
+.doom-home-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  gap: 20px;
+  justify-content: center;
+  padding: 14px 16px;
+}
+.doom-home-nav a {
+  color: var(--paper);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 700;
+}
+.doom-home-hero {
+  position: relative;
+  padding: 24px 20px 28px;
+  max-width: 900px;
+}
+.doom-kicker {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--gold);
+  margin: 0 0 8px;
+}
+.doom-title {
+  font-size: clamp(48px, 13vw, 120px);
+  color: var(--card);
+  text-shadow: 0 3px 24px var(--shadow-soft);
+}
+.doom-sub {
+  font-size: 17px;
+  color: var(--paper-bright);
+  max-width: 34ch;
+}
+.doom-join {
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 20px 20px 0 0;
+  margin-top: -20px;
+  position: relative;
+}
+
+/* ---- Fighter picker ---- */
+.fighter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.fighter-pick {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "swatch name" "swatch title";
+  column-gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-small);
+  background: var(--card);
+  cursor: pointer;
+  min-height: 56px;
+}
+.fighter-pick-on {
+  border-color: var(--fc, var(--gold));
+  box-shadow: inset 0 0 0 2px var(--fc, var(--gold));
+}
+.fighter-swatch {
+  grid-area: swatch;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--fc) 55%, var(--ink) 55%, var(--ink) 65%, var(--fc) 65%);
+  border: 2px solid var(--ink);
+}
+.fighter-name {
+  grid-area: name;
+  font-weight: 800;
+  font-size: 15px;
+}
+.fighter-title {
+  grid-area: title;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---- Tabs ---- */
+.tabbar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+.tab {
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+  min-height: 48px;
+  border-radius: var(--radius-small);
+  border: 2px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tab-on {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* ---- Countdown ring ---- */
+.count-ring {
+  position: relative;
+  display: inline-block;
+  margin: 8px 0;
+}
+.count-ring svg {
+  display: block;
+}
+.count-track {
+  stroke: var(--paper-dim);
+}
+.count-bar {
+  stroke: var(--team-b);
+}
+.count-bar-urgent {
+  stroke: var(--bad);
+}
+.count-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+/* ---- Podium ---- */
+.podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  margin-top: 8px;
+}
+.podium-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: var(--paper-dim);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-small);
+  padding: 10px 6px;
+}
+.podium-1 {
+  min-height: 132px;
+  background: var(--gold-wash);
+  order: 2;
+}
+.podium-2 {
+  min-height: 104px;
+  order: 1;
+}
+.podium-3 {
+  min-height: 88px;
+  order: 3;
+}
+.podium-medal {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.podium-name {
+  font-weight: 800;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.podium-score {
+  font-size: 20px;
+  font-weight: 800;
+}
+.board-list {
+  margin: 12px 0 0;
+  padding-left: 20px;
+}
+
+/* ---- Collection ---- */
+.figure-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.figure-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-small);
+  background: var(--card);
+}
+.figure-card.rarity-rare {
+  border-color: var(--team-b);
+}
+.figure-card.rarity-epic {
+  border-color: var(--gold);
+  background: var(--gold-epic);
+}
+.figure-locked {
+  opacity: 0.55;
+}
+.figure-toy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.figure-head {
+  width: 30px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--fc);
+  border: 2px solid var(--ink);
+}
+.figure-body {
+  width: 22px;
+  height: 26px;
+  border-radius: 5px;
+  background: var(--fa);
+  border: 2px solid var(--ink);
+}
+.figure-name {
+  font-weight: 800;
+  font-size: 13px;
+}
+.figure-title {
+  font-size: 11px;
+  color: var(--muted);
+}
+.shelf-toggle {
+  width: 100%;
+}
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---- Winner overlay ---- */
+.winner-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--scrim);
+}
+.winner-card {
+  background: var(--card);
+  border: 3px solid var(--gold);
+  border-radius: var(--radius);
+  padding: 24px;
+  max-width: 420px;
+  text-align: center;
+}
+.winner-golden {
+  font-size: 17px;
+}
+
+/* ---- Mini arena (player phones) ---- */
+.arena-mini {
+  margin-top: 10px;
+}
+.arena-mini canvas {
+  max-height: 300px;
+}
+
+/* ---- Admin lobby ---- */
+.lobby-grid {
+  display: grid;
+  gap: 16px;
+}
+.join-url {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+@media (min-width: 700px) {
+  .lobby-grid {
+    grid-template-columns: auto 1fr;
+  }
+  .controls-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .fighter-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

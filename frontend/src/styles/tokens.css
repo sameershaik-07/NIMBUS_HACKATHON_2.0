@@ -13,6 +13,17 @@
   --bad: #b3372f;
   --line: #d8d2c0;
   --card: #fffdf6;
+  --muted: #5a6068;
+  --night: #0d0f14;
+  --scrim: rgb(10 12 16 / 55%);
+  --gold-wash: #fdf3dd;
+  --gold-epic: #fdf6e3;
+  --good-wash: #e3f2e7;
+  --bad-wash: #f9e4e1;
+  --shade-hi: rgb(0 0 0 / 0.25);
+  --shade-lo: rgb(0 0 0 / 0.72);
+  --shadow-soft: rgb(0 0 0 / 0.55);
+  --paper-bright: #f2ede0;
   --radius: 14px;
   --radius-small: 9px;
   --font-display: "Archivo", "Arial Black", system-ui, sans-serif;
