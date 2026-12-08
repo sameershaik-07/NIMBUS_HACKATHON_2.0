@@ -1,0 +1,188 @@
+/* NIMBUS Arena — mobile-first base. Player flows target 360px, no horizontal scroll. */
+@import "./tokens.css";
+
+html,
+body {
+  overflow-x: clip;
+  margin: 0;
+  padding: 0;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+h1 {
+  font-size: clamp(28px, 9vw, 44px);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  overflow-wrap: break-word;
+  min-width: 0;
+  line-height: 1.05;
+  margin: 0;
+}
+
+p {
+  line-height: 1.5;
+  max-width: 60ch;
+}
+
+.wrap-player {
+  max-width: var(--max-player);
+  margin: 0 auto;
+  padding: 16px 16px 32px;
+}
+
+.wrap-admin {
+  max-width: var(--max-admin);
+  margin: 0 auto;
+  padding: 20px 20px 40px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.btn {
+  font-family: var(--font-body);
+  font-size: 17px;
+  font-weight: 700;
+  min-height: var(--tap);
+  padding: 12px 20px;
+  border-radius: var(--radius-small);
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  cursor: pointer;
+  width: 100%;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--ink);
+}
+
+.btn:focus-visible,
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+input,
+select {
+  font-family: var(--font-body);
+  font-size: 17px;
+  min-height: var(--tap);
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-small);
+  border: 2px solid var(--ink);
+  background: #fff;
+}
+
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  margin: 12px 0 4px;
+}
+
+.opt-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.opt {
+  font-size: 17px;
+  min-height: 56px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-small);
+  border: 2px solid var(--ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.opt:disabled {
+  cursor: default;
+}
+
+.opt-picked {
+  border-color: var(--gold);
+  background: #fdf3dd;
+}
+
+.opt-correct {
+  border-color: var(--good);
+  background: #e3f2e7;
+}
+
+.opt-wrong {
+  border-color: var(--bad);
+  background: #f9e4e1;
+}
+
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.team-a-tag,
+.team-b-tag {
+  display: inline-block;
+  font-weight: 800;
+  font-size: 14px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: #fff;
+}
+
+.team-a-tag {
+  background: var(--team-a);
+}
+
+.team-b-tag {
+  background: var(--team-b);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
