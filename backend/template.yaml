@@ -166,7 +166,7 @@ Resources:
               audience:
                 - !Ref AdminPoolClient
             IdentitySource: $request.header.Authorization
-        DefaultAuthorizer: NONE
+        # No DefaultAuthorizer: player routes are public + token-checked in code.
 
   # ------------------------------------------------------------- functions
   CreateGameFn:
@@ -343,9 +343,6 @@ Resources:
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/submit.handler
-      Environment:
-        Variables:
-          LOCK_URL: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
       Events:
         Post:
           Type: HttpApi
@@ -403,21 +400,6 @@ Resources:
                 Resource: !GetAtt SchedulerLockFn.Arn
 
   # ------------------------------------------------------------- static hosting
-  BankBucket:
-    Type: AWS::S3::Bucket
-    Properties:
-      BucketName: !Sub ${AWS::StackName}-banks-${AWS::AccountId}
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      LifecycleConfiguration:
-        Rules:
-          - Id: expire-tmp
-            Status: Enabled
-            ExpirationInDays: 90
-
   SiteBucket:
     Type: AWS::S3::Bucket
     Properties:
