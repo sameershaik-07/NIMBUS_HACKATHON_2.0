@@ -6,8 +6,8 @@ Broadcast-only realtime on AWS AppSync Events: Lambda is the sole publisher (IAM
 `POST /event`), clients subscribe only. All client→server traffic goes through API Gateway
 HTTP + Lambda. One DynamoDB table, room code = `gameId`, no native WebSocket handlers.
 
-**Status:** backend engine, infrastructure, tests, CI, and GitHub history are complete.
-AWS deploy is blocked by an organization-level policy; frontend is paused. See [`Status.md`](Status.md).
+**Status:** backend engine, infrastructure, tests, CI, and GitHub history are complete and hardened.
+New `AdministratorAccess` credentials verified 2026-12-08 (all read probes pass, no SCP deny); deploy is ready pending inputs below. Frontend is paused. See [`Status.md`](Status.md).
 
 ## Architecture
 

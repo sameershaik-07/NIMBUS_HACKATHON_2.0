@@ -91,10 +91,10 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 
 | Criterion (weight) | How NIMBUS Arena guarantees it |
 |---|---|
-| Complete working game + real-time sync (30%) | End-to-end AppSync Events broadcast, atomic DynamoDB transactions, server-anchored timers, snapshot+`seq` reconnect; load-tested to 500 players |
-| Client requirements + cost-minimal architecture (20%) | Every FR above maps to the problem statement; serverless pay-per-use ≈ $0.05–0.15/event-month, $0 idle; ≥1 AWS service (actually 7: AppSync Events, Lambda, API Gateway, DynamoDB, Cognito, S3, CloudFront, + EventBridge Scheduler) |
-| Equal team contribution (20%) | Clean frontend/backend split (`frontend/` vs `backend/`, contract in `shared/`); protected `main`, `feat/*` branches, PR reviews, conventional commits; each teammate demos their own half |
-| Mobile responsiveness (15%) | Mobile-first Tailwind, ≥48 px targets, no horizontal overflow, tested on Chrome Android + Safari iOS |
+| Complete working game + real-time sync (30%) | End-to-end AppSync Events broadcast, atomic DynamoDB transactions, server-anchored timers, snapshot+`seq` reconnect; designed for 500 players, load measurement pending (see SRS §10–11) |
+| Client requirements + cost-minimal architecture (20%) | Every FR above maps to the problem statement; serverless pay-per-use ≈ $0.05–0.15/event-month (SRS §12 model, re-verify before demo), $0 idle; ≥1 AWS service (actually 7: AppSync Events, Lambda, API Gateway, DynamoDB, Cognito, S3, CloudFront, + EventBridge Scheduler) |
+| Equal team contribution (20%) | Clean frontend/backend split (`frontend/` vs `backend/`, contract in `shared/`); protected `main`, `feat/*` branches, PR reviews, conventional commits; each teammate demos their own half (frontend half reserved for second contributor) |
+| Mobile responsiveness (15%) | Mobile-first Tailwind, ≥48 px targets, no horizontal overflow; device matrix (Chrome Android + Safari iOS) to be recorded before demo |
 | UI & innovation (15%) | Spring-physics rope, confetti winner + podium, live answer-count bar, QR lobby, drag-and-drop bank uploader |
 | Bonus: GitHub workflow | Branch protection, PR template, peer review, rebase merge, CI (typecheck + unit + no-leak test) |
 | Bonus: extra AWS services | AppSync Events + DynamoDB + Lambda + API Gateway + Cognito + S3 + CloudFront + EventBridge Scheduler, each justified in SRS §12 |

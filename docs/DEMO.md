@@ -9,10 +9,10 @@ This runbook assumes the AWS stack is deployed. If deployment is still blocked, 
    ```bash
    curl -X POST "$HTTP_API/games" \
      -H "Authorization: Bearer $ADMIN_JWT" -H 'content-type: application/json' \
-     -d '{"gameType":"LIVE_QUIZ","questions":[...]}'
+     -d '{"gameType":"LIVE_QUIZ","timeLimitSec":60,"questions":[...]}'
    ```
-   Note the 6-character room code (it is the `gameId`).
-2. **Join two players.** Each calls `POST /join` with `gameId`, `nickname`, and (for Tug of War)
+   Note the 6-character room code (it is the `gameId`). `timeLimitSec` is required for `LIVE_QUIZ`.
+2. **Join two players.** Each calls `POST /join` with `roomCode`, `nickname`, and (for Tug of War)
    `team: "A" | "B"`. Save each returned player token.
 3. **Show subscribe-only realtime.** Open two browser tabs subscribed to `/play/{code}` and one
    to `/admin/{code}`. Point out: players never publish; every event has `seq`.
@@ -31,9 +31,9 @@ This runbook assumes the AWS stack is deployed. If deployment is still blocked, 
 - Exactly-once scoring via conditional `A#` writes; conditional `lock` makes every timer path idempotent.
 - Single DynamoDB table; room code is the primary key; no scans or GSIs.
 
-## Fallback (AWS blocked)
+## Fallback (no live stack)
 
-- Show `git log --oneline` — protected `main`, 9 rebase-merged PRs with conventional commits.
-- Run `npm test` (8/8), `python3 scripts/verify_logic.py`, `python3 scripts/verify_no_leak.py`,
+- Show `git log --oneline` — protected `main`, 12 rebase-merged PRs with conventional commits.
+- Run `npm test` (10/10), `python3 scripts/verify_logic.py`, `python3 scripts/verify_no_leak.py`,
   and `sam validate --lint` on the demo machine.
 - Walk through `docs/SRS.md` architecture and `shared/types.ts` contract.
