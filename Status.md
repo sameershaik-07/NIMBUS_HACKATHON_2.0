@@ -15,7 +15,7 @@
 | 2 — Backend support | samconfig, tests, CI, env example | ✅ done |
 | 3 — AWS deploy | `sam build/deploy`, admin user, smoke test | ✅ LIVE 2026-12-08 — stack `nimbus-arena-dev` CREATE_COMPLETE, pass-2 CORS on SiteCDN, `arena-admin` user + play subscribe key created, both smokes PASS |
 | 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | 🟡 script ready (ramp 100,300,500 + retry + p50/p95); 10-concurrent joins 10/10 live; full 500-run pending (needs admin Start orchestration) |
-| 5 — Frontend | SPA (explicitly paused) | ✅ built 2026-12-08, deployed to SiteCDN, verified headless (390px clean, 3D arena renders, 0 JS errors) — UNPUSHED by owner order; zip for Chaitanya to push |
+| 5 — Frontend | Doomsday Toy Arena SPA (video hero, fighter picker, phone arena, admin tabs, bank upload, collection, SFX/haptics) | ✅ built + verified headless (mock flows, 0 JS errors); in review (PR #46) — deploy to CDN after merge |
 
 ## Fixes applied during backend completion
 
@@ -76,6 +76,8 @@
 | 2026-12-08 | New AWS identity verified: `sts get-caller-identity` OK → `AdministratorAccess` user (IDs redacted), region ap-south-1; S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito/Budgets read probes all pass — no SCP deny; previous org creds discarded from shell |
 | 2026-12-08 | Live deploy bugs fixed (first live traffic) | `if_not_exists` illegal in ConditionExpression → `attribute_not_exists OR <` (join); conditional ExpressionAttributeValues/Names (SOLO joins, start.ts projection); join write-conflict retry ×3; early-lock via in-process lock call (killed HttpApi circular dep); removed unused `@nimbus/shared` file-dep (SAM package fix); dropped `BankBucket` (YAGNI) + `DefaultAuthorizer: NONE` |
 | 2026-12-08 | Backend LIVE + frontend deployed | stack CREATE_COMPLETE; quiz+tug smokes PASS; 10/10 concurrent joins; frontend typecheck+build clean, 390px + arena screenshots, 0 JS errors; site 200 on / and /join/:code |
+| 2026-12-08 | Doomsday Toy Arena redesign (frontend PR #46) | video hero + WordsPullUp; fighter picker (10 original voxel toys); 3D arena crews + stress rope + dust; phone-side mini arena; quiz podium/countdown ring/score bug; admin tabs (arena/lobby/board), CSV/JSON bank upload + template; collection Shelf + blind-box pull + Golden Draw overlay; synth SFX + haptics; FR-105 updated (rope on phones too) |
+| 2026-12-08 | Backend rope-mirror for phones (PR #42; deploy pending creds) | `PlayEvent.ROPE_UPDATE` (scores only, no answers); `submit.ts` + `finishGame.ts` mirror rope to play channel; `verify_no_leak.py` gate updated; typecheck + 10/10 vitest + both Python gates PASS; needs `sam build && sam deploy` + live smoke |
 | 2026-12-07 | Provisioning probes (S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito) | ALL DENIED by org SCP — deploy blocked, $0 spent |
 | 2026-12-08 | Full file audit + hardening (28 fixes: PassRole, A# TTL, rope normalization, FR-105, pagination, doc sync) | typecheck clean, 10/10 vitest, both Python gates PASS, `sam validate --lint` valid |
 | 2026-12-07 | OpenCode lean tooling final: 4 MCPs (aws-knowledge, aws-pricing, context7, playwright) + Superpowers + 4 skills. GitHub MCP dropped by owner decision → `gh` CLI instead (endpoint has no DCR; server env can't resolve `{env:}` headers). `opencode_console` is an internal built-in — not removable via config, cosmetic only. |
@@ -85,23 +87,25 @@
 
 ## Blocked / needs owner
 
-1. **API-key value for player subscribe (5 min, console only).** `create-api-key` on Event APIs
+1. **Redeploy backend for the phone rope-mirror (needs AWS creds).** `shared/types.ts`,
+   `submit.ts`, `finishGame.ts`, `verify_no_leak.py` changed and fully gated locally; run
+   `sam build && sam deploy` (stack `nimbus-arena-dev`) + live quiz+tug smoke when keys are
+   available. Until then, live phones show the arena only after refresh, not live rope.
+2. **API-key value for player subscribe (5 min, console only).** `create-api-key` on Event APIs
    returns id/expiry but NOT the secret value (confirmed in boto3 docs) — copy it from
    AppSync console → `nimbus-arena-dev-events` → API keys → `nimbus-play-subscribe` → show value,
    then set `VITE_EVENT_API_KEY` and rebuild/re-sync frontend. Until then, live player realtime
    degrades to snapshot polling (reconnect path); admin (Cognito) realtime works now.
-2. **Previous AWS account blocked by organization SCP (superseded).** Old credentials
+3. **Previous AWS account blocked by organization SCP (superseded).** Old credentials
    (`nimbus-deployer`, account `<aws-account-id>`) passed `sts get-caller-identity` but an
    explicit-deny SCP (`<org-scp-id>`, management account `<management-account-id>`) rejected every
    provisioning call. Those creds are discarded. A new `AdministratorAccess` identity was verified
    2026-12-08 with all read probes passing — use it for deploy. IDs stay redacted by policy.
-2. **Frontend built, deployed, and verified — deliberately UNPUSHED (owner order).**
-   `frontend/` (Vite + React 18 + hand-rolled CSS tokens, no Tailwind — ruling: fewer moving
-   parts + hallmark token floor; gates unaffected) implements Home/Join/Play/Admin/AdminRoom,
-   subscribe-only Events client (snapshot-first, seq filter, backoff reconnect), mock mode
-   (`?mock=1`), and the admin-only 3D tug arena (three.js, lazy chunk 537 KB; player bundle
-   260 KB). Verified: `typecheck` + `build` clean, player-import grep gate clean, 390 px
-   screenshots clean, CDP-driven mock admin flow (create → start → live canvas) with 0 JS
-   errors, site 200 on `/` and `/join/:code`. Zip handoff for Chaitanya to push — no branches,
-   PRs, or pushes were made in this session.
-3. **Frontend** remains paused until the owner lifts the pause.
+4. **Frontend Doomsday redesign — in review (PR #46).** `frontend/` (Vite + React 18 +
+   hand-rolled CSS tokens, no Tailwind) implements the video hero, fighter picker, phone-side
+   mini arena, quiz podium/countdown/score bug, admin tabs, CSV/JSON bank upload, collection
+   Shelf + blind-box pull + Golden Draw, synth SFX + haptics. Verified: `typecheck` + `build`
+   clean, player-import grep gate clean, 390 px screenshots clean, CDP-driven mock admin + join
+   flow (create → start → live canvas) with 0 JS errors.
+5. **Voice pack pending (owner recordings).** Synth SFX bed ships now; organizer voice lines
+   drop in later via the planned `voices.json` manifest with no code changes.
