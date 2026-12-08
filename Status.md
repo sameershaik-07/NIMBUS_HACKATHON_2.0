@@ -65,6 +65,7 @@
 
 | Date | Check | Result |
 |---|---|---|
+| 2026-12-08 | `fix/deploy-unblock`: in-process lock, template fixes, artifact bucket | typecheck clean, 10/10 vitest, `sam validate --lint` valid |
 | 2026-12-07 | `npm run typecheck` | CLEAN |
 | 2026-12-07 | `npm run build` + `vitest run` | BUILD OK; 8/8 tests pass |
 | 2026-12-07 | `python3 scripts/verify_logic.py` | PASS (spec 554/506 + 11 more) |
