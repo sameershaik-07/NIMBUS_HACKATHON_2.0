@@ -48,12 +48,24 @@ else:
         else:
             print(f"[ok] PlayEvent {vtype} carries no answer field")
 
-# 1c. Play GAME_OVER must not carry team scores/rope (FR-105: admin-only visuals)
+# 1c. Play GAME_OVER must not carry team scores (admin-only); ROPE_UPDATE
+# scores are allowed — rope sync for player phones, no answers involved.
 play_section = shared.split("export type PlayEvent")[1].split("export type AdminEvent")[0]
-if re.search(r"teamAScore|teamBScore|ropeOffset", play_section):
-    fail("PlayEvent carries team scores/rope (admin-only per FR-105)")
+variants = re.findall(r"\{[^}]*?type:\s*\"([A-Z_]+)\"(.*?)\}", play_section, re.S)
+game_over_bodies = [b for t, b in variants if t == "GAME_OVER"]
+if not game_over_bodies:
+    fail("PlayEvent GAME_OVER missing")
+elif any(re.search(r"teamAScore|teamBScore|ropeOffset", b) for b in game_over_bodies):
+    fail("PlayEvent GAME_OVER carries team scores (admin-only)")
 else:
-    print("[ok] PlayEvent carries no team scores/rope")
+    print("[ok] PlayEvent GAME_OVER carries no team scores")
+rope_bodies = [b for t, b in variants if t == "ROPE_UPDATE"]
+if not rope_bodies:
+    fail("PlayEvent ROPE_UPDATE missing (rope sync for player phones)")
+elif any(re.search(r"correctOption|correct_answer|answerKey", b) for b in rope_bodies):
+    fail("PlayEvent ROPE_UPDATE carries an answer field")
+else:
+    print("[ok] PlayEvent ROPE_UPDATE carries scores only, no answers")
 for path in sorted((ROOT / "backend" / "src").rglob("*.ts")):
     text = path.read_text()
     if "correctOption" in text:

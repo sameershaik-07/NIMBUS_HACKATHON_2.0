@@ -1,5 +1,5 @@
 import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { rankPlayers } from "../../../shared/types.js";
+import { ropeOffset, rankPlayers } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META } from "./dynamo.js";
 import { getGame, listPlayers } from "./store.js";
 import { publishAdmin, publishPlay } from "./events.js";
@@ -58,9 +58,17 @@ export async function finishGame(gameId: string): Promise<boolean> {
       teamAScore: game.teamAScore,
       teamBScore: game.teamBScore,
     };
-    // Play channel gets winner info only — scores/rope are admin-only (FR-105).
+    // Play channel gets winner info (scores stay admin-only); plus a final
+    // ROPE_UPDATE so phones snap the rope to its resting place.
     const playEvt = { type: "GAME_OVER" as const, winnerText, winningTeam };
     await publishAdmin(gameId, seq, adminEvt).catch((e) => console.error("publish gameover admin failed", e));
+    await publishPlay(gameId, seq, {
+      type: "ROPE_UPDATE" as const,
+      teamAScore: game.teamAScore,
+      teamBScore: game.teamBScore,
+      ropeOffset: ropeOffset(game.teamAScore, game.teamBScore, game.pointsPerQuestion),
+      lastScorerName: "",
+    }).catch((e) => console.error("publish rope final failed", e));
     await publishPlay(gameId, seq, playEvt).catch((e) => console.error("publish gameover play failed", e));
   } else {
     const leaderboard = rankPlayers(rows).slice(0, 50);

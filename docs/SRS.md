@@ -135,10 +135,12 @@ verified with `timingSafeEqual`. Kept in `localStorage` (survives refresh/tab cl
 Transport: AppSync Events WebSocket. Clients subscribe only; every message is `{seq, ts, event}`.
 
 - Play channel `/play/{id}` (subscribe: API key or Cognito; publish: IAM only): `GAME_STARTED QUESTION_PUSHED
-  QUESTION_LOCKED GAME_OVER`. `QUESTION_*` carry text+options but **never `correctOption`** — except
-  `QUESTION_LOCKED`, which reveals it after scoring closes.
+  QUESTION_LOCKED ROPE_UPDATE GAME_OVER`. `QUESTION_*` carry text+options but **never `correctOption`** — except
+  `QUESTION_LOCKED`, which reveals it after scoring closes. `ROPE_UPDATE` carries team scores + offset only
+  (no answers), so phones render the same live rope as the projector (Doomsday Arena decision).
 - Admin channel `/admin/{id}` (subscribe: Cognito only; publish: IAM only): `PLAYER_JOINED ROPE_UPDATE
-  ANSWER_PROGRESS LEADERBOARD_UPDATE GAME_OVER`. The rope and full leaderboard never touch player devices.
+  ANSWER_PROGRESS LEADERBOARD_UPDATE GAME_OVER`. The full leaderboard and answer key stay admin-only;
+  `GAME_OVER` on play carries winner text only, no scores.
 
 TypeScript unions live in `shared/types.ts` (`PlayEvent`, `AdminEvent`, `EventEnvelope`). Both ends import them;
 `scripts/verify_no_leak.py` asserts no answer-bearing field appears in any pre-lock play payload.
@@ -171,7 +173,8 @@ Using API Gateway's arrival timestamp (not handler wall-clock) makes Lambda cold
 **Rope:** `ropeOffset = clamp((teamBScore − teamAScore) × 4 / pointsPerQuestion, −100, 100)`.
 Normalized so one correct answer always pulls 4 units regardless of points-per-question; the
 frontend animates from the current offset; on `GAME_OVER` the winning side animates across the
-line + confetti (admin screen only — the play channel receives winner text only).
+line + confetti on both projector and phones (Doomsday Arena: same rope everywhere; the play
+channel receives winner text only, no scores).
 
 **Ranking:** `score DESC, totalTimeMs ASC`. Quiz non-answerers accrue `+T×1000` ms at lock so they rank below
 anyone who answered. Tug ties break by lower team total time.
