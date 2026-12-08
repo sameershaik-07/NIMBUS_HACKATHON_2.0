@@ -1,0 +1,23 @@
+/* NIMBUS Arena design tokens — every colour and font flows from here. */
+:root {
+  --ink: #101418;
+  --ink-soft: #2a323c;
+  --paper: #f6f4ec;
+  --paper-dim: #e9e4d4;
+  --team-a: #c8442c;
+  --team-a-deep: #93301f;
+  --team-b: #1f6f8b;
+  --team-b-deep: #134e63;
+  --gold: #d9a441;
+  --good: #2e7d4f;
+  --bad: #b3372f;
+  --line: #d8d2c0;
+  --card: #fffdf6;
+  --radius: 14px;
+  --radius-small: 9px;
+  --font-display: "Archivo", "Arial Black", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --tap: 52px;
+  --max-player: 460px;
+  --max-admin: 1180px;
+}
