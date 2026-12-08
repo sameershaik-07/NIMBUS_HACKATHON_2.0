@@ -4,7 +4,7 @@
 > If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
 > Frontend work is **paused** — do not start `frontend/src/` implementation.
 
-**Region:** ap-south-1 · **Last updated:** 2026-12-08 · **Phase:** backend hardened; AWS deploy blocked; OpenCode lean tooling installed
+**Region:** ap-south-1 · **Last updated:** 2026-12-08 · **Phase:** backend hardened; new AWS admin verified — deploy ready pending inputs
 
 ## Phase checklist
 
@@ -13,7 +13,7 @@
 | 0 — Contract + skeleton | `shared/types.ts`, repo layout, docs | ✅ done |
 | 1 — Backend engine | 10 Lambdas + libs + `template.yaml` | ✅ done |
 | 2 — Backend support | samconfig, tests, CI, env example | ✅ done |
-| 3 — AWS deploy | `sam build/deploy`, admin user, smoke test | 🛑 BLOCKED — org SCP denies all provisioning APIs (see §Blocked) |
+| 3 — AWS deploy | `sam build/deploy`, admin user, smoke test | 🟢 READY — new `AdministratorAccess` identity verified 2026-12-08 (all read probes pass, no SCP deny); needs artifact bucket + `NotificationEmail` + `FrontendBaseUrl` |
 | 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | ⬜ after deploy |
 | 5 — Frontend | SPA (explicitly paused) | ⏸️ paused by owner |
 
@@ -58,19 +58,19 @@
 ## GitHub contribution history
 
 - Protected `main`; rebase-and-merge only; linear history; 1 approval required (review requested on every PR; owner admin bypass used when the teammate was unavailable).
-- PR template, issue templates, CODEOWNERS, 12 labels, 5 milestones, 9 linked issues.
-- Bootstrap commit + 9 feature PRs, each with atomic conventional commits.
+- PR template, issue templates, CODEOWNERS, 12 labels, 5 milestones, 12 linked issues/PRs closed (0 open).
+- Bootstrap commit + 12 merged PRs, each with atomic conventional commits.
 
 ## Verification log
 
 | Date | Check | Result |
 |---|---|---|
 | 2026-12-07 | `npm run typecheck` | CLEAN |
-| 2026-12-07 | `npm run build` + `vitest run` | BUILD OK; 8/8 tests pass |
+| 2026-12-07 | `npm run build` + `vitest run` | BUILD OK; 8/8 tests pass (pre-rope-normalization baseline) |
 | 2026-12-07 | `python3 scripts/verify_logic.py` | PASS (spec 554/506 + 11 more) |
 | 2026-12-07 | `python3 scripts/verify_no_leak.py` | PASS |
 | 2026-12-07 | `sam validate --lint` | valid SAM Template |
-| 2026-12-07 | `aws sts get-caller-identity` | OK → `nimbus-deployer`, region ap-south-1 |
+| 2026-12-08 | New AWS identity verified: `sts get-caller-identity` OK → `AdministratorAccess` user (IDs redacted), region ap-south-1; S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito/Budgets read probes all pass — no SCP deny; previous org creds discarded from shell |
 | 2026-12-07 | Provisioning probes (S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito) | ALL DENIED by org SCP — deploy blocked, $0 spent |
 | 2026-12-08 | Full file audit + hardening (28 fixes: PassRole, A# TTL, rope normalization, FR-105, pagination, doc sync) | typecheck clean, 10/10 vitest, both Python gates PASS, `sam validate --lint` valid |
 | 2026-12-07 | OpenCode lean tooling final: 4 MCPs (aws-knowledge, aws-pricing, context7, playwright) + Superpowers + 4 skills. GitHub MCP dropped by owner decision → `gh` CLI instead (endpoint has no DCR; server env can't resolve `{env:}` headers). `opencode_console` is an internal built-in — not removable via config, cosmetic only. |
@@ -80,12 +80,11 @@
 
 ## Blocked / needs owner
 
-1. **AWS account blocked by organization SCP.** Credentials worked (`sts get-caller-identity` →
-   `nimbus-deployer`, account `<aws-account-id>`), but an explicit-deny Service Control Policy
-   (`<org-scp-id>`, management account `<management-account-id>`) rejects every provisioning
-   call tested. `AdministratorAccess` cannot override an explicit deny; no CLI or console
-   workaround exists. Options: org owner relaxes the SCP, or deploy from a personal free-tier
-   account (≤$200 credits cover this project). No resources were created, so cost = $0.
+1. **Previous AWS account blocked by organization SCP (superseded).** Old credentials
+   (`nimbus-deployer`, account `<aws-account-id>`) passed `sts get-caller-identity` but an
+   explicit-deny SCP (`<org-scp-id>`, management account `<management-account-id>`) rejected every
+   provisioning call. Those creds are discarded. A new `AdministratorAccess` identity was verified
+   2026-12-08 with all read probes passing — use it for deploy. IDs stay redacted by policy.
 2. **Inputs for deploy:** admin alert email (replaces `admin@example.com`), final
-   `FrontendBaseUrl`, SAM artifact bucket name.
+   `FrontendBaseUrl`, SAM artifact bucket name (still `REPLACE-ME-sam-artifacts` in `samconfig.toml`).
 3. **Frontend** remains paused until the owner lifts the pause.

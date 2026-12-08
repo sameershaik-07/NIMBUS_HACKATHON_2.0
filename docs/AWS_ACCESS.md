@@ -45,10 +45,9 @@ AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=ap-south-1
 ```
 
-### Step 4 — What the agent needs installed (it will handle this)
-- **AWS CLI v2** + **SAM CLI** + **Node.js 22** (none are on this machine yet; the agent installs
-  them to its workspace or falls back to GitHub Actions, which already has everything).
-- First command after receiving keys: `aws sts get-caller-identity` (proves the keys work
+### Step 4 — What the agent needs installed (already present here)
+- **AWS CLI v2** (binary `aws-cli`) + **SAM CLI** + **Node.js 22** are installed in this workspace; GitHub Actions also has them.
+- First command after receiving keys: `aws-cli sts get-caller-identity` (proves the keys work
   without changing anything), then `sam validate --lint` on `backend/template.yaml`.
 
 ### Step 5 — Revoke when done (important)
