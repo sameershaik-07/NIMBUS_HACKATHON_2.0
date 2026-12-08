@@ -65,6 +65,7 @@
 
 | Date | Check | Result |
 |---|---|---|
+| 2026-12-08 | `fix/join-conflict-retry`: legal condition + retry + drop file-dep | typecheck clean, 10/10 vitest |
 | 2026-12-07 | `npm run typecheck` | CLEAN |
 | 2026-12-07 | `npm run build` + `vitest run` | BUILD OK; 8/8 tests pass |
 | 2026-12-07 | `python3 scripts/verify_logic.py` | PASS (spec 554/506 + 11 more) |

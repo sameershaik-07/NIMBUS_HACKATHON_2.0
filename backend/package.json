@@ -17,7 +17,6 @@
     "@aws-crypto/sha256-js": "^5.2.0",
     "@smithy/signature-v4": "^4.0.0",
     "@aws-sdk/lib-dynamodb": "^3.600.0",
-    "@nimbus/shared": "file:../shared",
     "zod": "^3.23.8"
   },
   "devDependencies": {
