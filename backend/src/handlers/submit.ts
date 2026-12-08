@@ -10,6 +10,7 @@ import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, skAnswer, ttl24h } 
 import { authPlayer, getGame } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin } from "../lib/events.js";
+import { handler as lockHandler } from "./lock.js";
 import { finishGame } from "../lib/finishGame.js";
 
 function arrivalMs(event: Parameters<APIGatewayProxyHandlerV2>[0]): number {
@@ -146,25 +147,23 @@ async function submitQuiz(
     index: game.currentQuestionIndex,
   }).catch((e) => console.error("publish progress failed", e));
 
-  // Early lock when everyone answered.
+  // Early lock when everyone answered — invoke the lock handler in-process
+  // (no HTTP self-call, so no API Gateway circular dependency at deploy).
   if (fresh && answered >= fresh.playerCount && fresh.status === "ACTIVE") {
-    await fetchLock(gameId, game.currentQuestionIndex).catch((e) => console.error("early lock failed", e));
+    const fakeEvent = {
+      pathParameters: { id: gameId },
+      body: JSON.stringify({ index: game.currentQuestionIndex }),
+      requestContext: {},
+      headers: {},
+    } as unknown as Parameters<typeof lockHandler>[0];
+    await Promise.resolve(lockHandler(fakeEvent, {} as never, (() => undefined) as never)).catch(
+      (e: unknown) => console.error("early lock failed", e),
+    );
   }
 
   return ok({ accepted: true, correct, points, yourTotal: player.score + points, seq });
 }
 
-async function fetchLock(gameId: string, index: number): Promise<void> {
-  const base = process.env.LOCK_URL ?? "";
-  if (!base) return; // scheduler will lock instead
-  await fetch(`${base}/games/${gameId}/lock`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ index, internal: true }),
-  }).catch(() => undefined);
-}
-
-// ---------------------------------------------------------------- tug
 async function submitTug(
   _event: unknown,
   gameId: string,

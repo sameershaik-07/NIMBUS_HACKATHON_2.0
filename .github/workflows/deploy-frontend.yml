@@ -1,0 +1,42 @@
+name: deploy-frontend
+
+# Manual SPA deploy: build the Vite app, sync to the SAM SiteBucket,
+# invalidate CloudFront. Backend CORS already allows the SiteCDN origin
+# after Phase B pass 2. Run from the Actions tab when the app changes.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_HTTP_API: ${{ secrets.VITE_HTTP_API }}
+          VITE_EVENT_HTTP: ${{ secrets.VITE_EVENT_HTTP }}
+          VITE_EVENT_REALTIME: ${{ secrets.VITE_EVENT_REALTIME }}
+          VITE_EVENT_API_KEY: ${{ secrets.VITE_EVENT_API_KEY }}
+          VITE_COGNITO_REGION: ap-south-1
+          VITE_COGNITO_USER_POOL_ID: ${{ secrets.VITE_COGNITO_USER_POOL_ID }}
+          VITE_COGNITO_CLIENT_ID: ${{ secrets.VITE_COGNITO_CLIENT_ID }}
+      - run: |
+          SITE_BUCKET=$(aws cloudformation describe-stacks --stack-name nimbus-arena-dev \
+            --query 'Stacks[0].Outputs[?OutputKey==`SiteBucket`].OutputValue' --output text)
+          DIST_ID=$(aws cloudformation describe-stacks --stack-name nimbus-arena-dev \
+            --query 'Stacks[0].Outputs[?OutputKey==`SiteCDN`].OutputValue' --output text)
+          aws s3 sync dist/ "s3://$SITE_BUCKET/" --delete
+          aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths '/*'
