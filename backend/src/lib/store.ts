@@ -69,7 +69,11 @@ export async function listPlayers<T = PlayerRow>(
         KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
         ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
         ...(projection
-          ? { ProjectionExpression: projection, ExpressionAttributeNames: { "#n": "name" } }
+          ? {
+              ProjectionExpression: projection,
+              // "#n" aliases reserved word `name` — attach only when used.
+              ...(projection.includes("#n") ? { ExpressionAttributeNames: { "#n": "name" } } : {}),
+            }
           : {}),
         ...(startKey ? { ExclusiveStartKey: startKey } : {}),
       }),

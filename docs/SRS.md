@@ -38,7 +38,9 @@ Companion docs: `docs/PRD.md` (what), `AGENTS.md` (+ `backend/`, `frontend/`) (h
         ┌────────────────┴───────────────┐
         │ EventBridge Scheduler (1-shot) │ → schedulerLock → lock logic
         └────────────────────────────────┘
-   Static SPA: S3 → CloudFront · Bank archive: S3 · Alarms: AWS Budgets ($1)
+   Static SPA: S3 → CloudFront · Alarms: AWS Budgets ($1). No bank-archive bucket:
+   per-question Q# items already solved the old 400 KB META limit, so the S3
+   archive is YAGNI for v1 (revisit only if organizers ask for a persistent library).
 ```
 
 ### 1.2 Key design decision (ADR-1): Event API is broadcast-only
@@ -73,7 +75,7 @@ publisher over HTTPS with IAM.** Namespace auth modes (set in CloudFormation, no
 | DB | DynamoDB on-demand, 1 table, TTL `ttl` = now+24 h |
 | Timers | EventBridge Scheduler one-shot per question (`schedulerLock` target) + idempotent `lock` |
 | Auth | Cognito User Pool (admin-only creation, no SES dependency) |
-| Hosting/storage | S3 (site + bank archive) + CloudFront (OAC, SPA fallback); GitHub Actions deploy |
+| Hosting/storage | S3 (site only — no bank-archive bucket; banks live as `Q#` items) + CloudFront (OAC, SPA fallback); GitHub Actions deploy (backend live, frontend workflow planned) |
 | IaC | AWS SAM (`backend/template.yaml`, defaults in `backend/samconfig.toml`); logs 7-day retention; $1 Budget alarm |
 
 ---
@@ -196,7 +198,7 @@ anyone who answered. Tug ties break by lower team total time.
 2. Admin namespace subscribes Cognito-only; **all** publishing is IAM-only → clients cannot forge broadcasts.
 3. Player identity is a high-entropy secret token, not a client-supplied ID; hashes compared in constant time.
 4. `zod` validation at every boundary (bank, join, submit); nicknames trimmed ≤20 chars; bank ≤200 questions,
-   text ≤1 KB/field; banks archived to S3.
+   text ≤1 KB/field. No S3 bank archive in v1 — banks live as `Q#` items (dropped as YAGNI; the per-question design already solved the 400 KB limit).
 5. API key is subscribe-only (no publish rights) and rotates ≤365 days (created post-deploy via
    `aws appsync create-api-key`; rotation is a calendar reminder, not a stack parameter).
 6. CloudWatch logs: 7-day retention, no PII, no answer keys in player-path logs.
@@ -213,7 +215,7 @@ anyone who answered. Tug ties break by lower team total time.
 | 500 players × 10 questions | 0 lost events, 0 duplicate scores |
 | refresh → playable | < 2 s |
 
-Method: `scripts/load_test.py` (HTTP submit path) + a WebSocket subscribe probe; results pasted into §10 before demo.
+Method: `scripts/load_test.py` (currently join-only scaffold; answering loop + subscribe probe land before Phase 4) + a WebSocket subscribe probe; results pasted into §10 before demo.
 
 ---
 
@@ -253,11 +255,12 @@ DynamoDB's 25 RCU/WCU free tier is **provisioned-mode only** (on-demand is bille
 
 ## 13. Deployment runbook
 
-**Prerequisite (verified 2026-12-07):** the deploying identity must NOT sit under an explicit-deny
-SCP. `aws sts get-caller-identity` succeeding is not enough — probe one write per service
-(S3 `CreateBucket`, CFN `ListStacks`, DynamoDB `ListTables`, …). Account `<aws-account-id>` is
-currently fully denied by org SCP `<org-scp-id>`; see `Status.md`. No workaround
-exists inside the account — fix at the org level or deploy from a personal account.
+**Prerequisite (verified 2026-12-08):** the deploying identity must NOT sit under an explicit-deny
+SCP. `aws sts get-caller-identity` succeeding is not enough — probe one read per service
+(S3 `ListBuckets`, CFN `ListStacks`, DynamoDB `ListTables`, …). The previous org account
+(`<aws-account-id>`, SCP `<org-scp-id>`) was fully denied — see `Status.md`. A new
+`AdministratorAccess` identity was verified 2026-12-08 with all read probes passing and no SCP
+deny; use it for deploy. Account IDs stay redacted in this repo by policy.
 
 1. `cd backend && npm i && npm run build && sam build && sam deploy` (defaults in `samconfig.toml`;
    first run uses `--guided` to set the SAM artifact bucket). CI equivalent: `.github/workflows/pr-check.yml`
@@ -265,7 +268,7 @@ exists inside the account — fix at the org level or deploy from a personal acc
 2. Create the admin user: `aws cognito-idp admin-create-user …` + set permanent password (no SES needed).
    Create the player subscribe key: `aws appsync create-api-key --api-id <EventApiId> --expires <epoch>`.
 3. `cd frontend && npm i && npm run build` with `VITE_*` from stack outputs; sync `dist/` to `SiteBucket`;
-   `aws cloudfront create-invalidation --distribution-id … --paths '/*'`.
+   `aws cloudfront create-invalidation --distribution-id … --paths '/*'`. (No frontend deploy workflow yet — manual until Phase C.)
 4. Rotate predictably: the player subscribe key expires ≤365 days — set a calendar reminder.
    Budget alert email is the `NotificationEmail` stack parameter.
 5. Pre-demo: open a dry-run room 60 s before judging (warms Lambda), arm the $1 Budget alarm, start the
@@ -283,7 +286,7 @@ exists inside the account — fix at the org level or deploy from a personal acc
 | Scheduler disabled in region | Admin lock button + early-lock still complete every game; add SQS-delay fallback |
 | Demo network failure | Pre-recorded video + frontend mock mode |
 
-## 15. Verification results (2026-12-07)
+## 15. Verification results (2026-12-08)
 
 | Gate | Result |
 |---|---|
@@ -292,5 +295,8 @@ exists inside the account — fix at the org level or deploy from a personal acc
 | `python3 scripts/verify_logic.py` | PASS (spec 554/506, rope, shuffle, ranking) |
 | `python3 scripts/verify_no_leak.py` | PASS (incl. play-channel team-score check) |
 | `sam validate --lint` | valid SAM Template |
-| `aws sts get-caller-identity` | OK (deployment blocked by org SCP — see `Status.md`) |
+| `aws sts get-caller-identity` (new) | OK → `AdministratorAccess` user, region ap-south-1 (IDs redacted) |
+| Service read probes (new) | S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito/Budgets all pass — no SCP deny |
+| Live deploy 2026-12-08 | stack `nimbus-arena-dev` CREATE_COMPLETE (pass 2: CORS on SiteCDN); admin user + play key created; quiz + tug smokes PASS; 10/10 concurrent joins; site 200 on `/`, `/join/:code` |
+| Frontend 2026-12-08 | `typecheck` + `build` clean (3D in lazy chunk, player bundle 260 KB); 390 px + arena screenshots; CDP mock admin flow 0 JS errors; deployed to SiteBucket + invalidated |
 
