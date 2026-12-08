@@ -6,8 +6,9 @@ Broadcast-only realtime on AWS AppSync Events: Lambda is the sole publisher (IAM
 `POST /event`), clients subscribe only. All client→server traffic goes through API Gateway
 HTTP + Lambda. One DynamoDB table, room code = `gameId`, no native WebSocket handlers.
 
-**Status:** backend engine, infrastructure, tests, CI, and GitHub history are complete and hardened.
-New `AdministratorAccess` credentials verified 2026-12-08 (all read probes pass, no SCP deny); deploy is ready pending inputs below. Frontend is paused. See [`Status.md`](Status.md).
+**Status:** backend is LIVE on AWS (`nimbus-arena-dev`, ap-south-1) with both smokes passing;
+frontend is built, deployed to the stack's CloudFront URL, and verified headless. One console
+step left: copy the play subscribe key value (see [`Status.md`](Status.md)).
 
 ## Architecture
 
@@ -68,6 +69,18 @@ python3 ../scripts/verify_logic.py
 python3 ../scripts/verify_no_leak.py
 sam validate --lint
 ```
+
+## Cost (model — re-verify before demo)
+
+| Service | Basis | /event-month |
+|---|---|---|
+| AppSync Events | $1.00/M ops + $0.08/M conn-min | ~$0.03 |
+| API Gateway HTTP | $1.00/M requests | ~$0.02 |
+| Lambda arm64 | free tier covers this scale | $0.00 |
+| DynamoDB on-demand | writes + reads, India +10–15% | ~$0.02 |
+| EventBridge Scheduler / Cognito / S3+CF / Logs | free tier + ~$0.03 egress | ~$0.03 |
+
+**≈ $0.05–0.15/event-month, $0 idle.** Full model + corrections in `docs/SRS.md` §12.
 
 ## HTTP API
 

@@ -4,7 +4,7 @@
 > If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
 > Frontend work is **paused** — do not start `frontend/src/` implementation.
 
-**Region:** ap-south-1 · **Last updated:** 2026-12-08 · **Phase:** backend hardened; new AWS admin verified — deploy ready pending inputs
+**Region:** ap-south-1 · **Last updated:** 2026-12-08 · **Phase:** backend LIVE + frontend built & deployed to CDN (unpushed — zip for Chaitanya); API-key value copy pending
 
 ## Phase checklist
 
@@ -13,9 +13,9 @@
 | 0 — Contract + skeleton | `shared/types.ts`, repo layout, docs | ✅ done |
 | 1 — Backend engine | 10 Lambdas + libs + `template.yaml` | ✅ done |
 | 2 — Backend support | samconfig, tests, CI, env example | ✅ done |
-| 3 — AWS deploy | `sam build/deploy`, admin user, smoke test | 🟢 READY — new `AdministratorAccess` identity verified 2026-12-08 (all read probes pass, no SCP deny); needs artifact bucket + `NotificationEmail` + `FrontendBaseUrl` |
-| 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | ⬜ after deploy |
-| 5 — Frontend | SPA (explicitly paused) | ⏸️ paused by owner |
+| 3 — AWS deploy | `sam build/deploy`, admin user, smoke test | ✅ LIVE 2026-12-08 — stack `nimbus-arena-dev` CREATE_COMPLETE, pass-2 CORS on SiteCDN, `arena-admin` user + play subscribe key created, both smokes PASS |
+| 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | 🟡 script ready (ramp 100,300,500 + retry + p50/p95); 10-concurrent joins 10/10 live; full 500-run pending (needs admin Start orchestration) |
+| 5 — Frontend | SPA (explicitly paused) | ✅ built 2026-12-08, deployed to SiteCDN, verified headless (390px clean, 3D arena renders, 0 JS errors) — UNPUSHED by owner order; zip for Chaitanya to push |
 
 ## Fixes applied during backend completion
 
@@ -71,6 +71,8 @@
 | 2026-12-07 | `python3 scripts/verify_no_leak.py` | PASS |
 | 2026-12-07 | `sam validate --lint` | valid SAM Template |
 | 2026-12-08 | New AWS identity verified: `sts get-caller-identity` OK → `AdministratorAccess` user (IDs redacted), region ap-south-1; S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito/Budgets read probes all pass — no SCP deny; previous org creds discarded from shell |
+| 2026-12-08 | Live deploy bugs fixed (first live traffic) | `if_not_exists` illegal in ConditionExpression → `attribute_not_exists OR <` (join); conditional ExpressionAttributeValues/Names (SOLO joins, start.ts projection); join write-conflict retry ×3; early-lock via in-process lock call (killed HttpApi circular dep); removed unused `@nimbus/shared` file-dep (SAM package fix); dropped `BankBucket` (YAGNI) + `DefaultAuthorizer: NONE` |
+| 2026-12-08 | Backend LIVE + frontend deployed | stack CREATE_COMPLETE; quiz+tug smokes PASS; 10/10 concurrent joins; frontend typecheck+build clean, 390px + arena screenshots, 0 JS errors; site 200 on / and /join/:code |
 | 2026-12-07 | Provisioning probes (S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito) | ALL DENIED by org SCP — deploy blocked, $0 spent |
 | 2026-12-08 | Full file audit + hardening (28 fixes: PassRole, A# TTL, rope normalization, FR-105, pagination, doc sync) | typecheck clean, 10/10 vitest, both Python gates PASS, `sam validate --lint` valid |
 | 2026-12-07 | OpenCode lean tooling final: 4 MCPs (aws-knowledge, aws-pricing, context7, playwright) + Superpowers + 4 skills. GitHub MCP dropped by owner decision → `gh` CLI instead (endpoint has no DCR; server env can't resolve `{env:}` headers). `opencode_console` is an internal built-in — not removable via config, cosmetic only. |
@@ -80,11 +82,23 @@
 
 ## Blocked / needs owner
 
-1. **Previous AWS account blocked by organization SCP (superseded).** Old credentials
+1. **API-key value for player subscribe (5 min, console only).** `create-api-key` on Event APIs
+   returns id/expiry but NOT the secret value (confirmed in boto3 docs) — copy it from
+   AppSync console → `nimbus-arena-dev-events` → API keys → `nimbus-play-subscribe` → show value,
+   then set `VITE_EVENT_API_KEY` and rebuild/re-sync frontend. Until then, live player realtime
+   degrades to snapshot polling (reconnect path); admin (Cognito) realtime works now.
+2. **Previous AWS account blocked by organization SCP (superseded).** Old credentials
    (`nimbus-deployer`, account `<aws-account-id>`) passed `sts get-caller-identity` but an
    explicit-deny SCP (`<org-scp-id>`, management account `<management-account-id>`) rejected every
    provisioning call. Those creds are discarded. A new `AdministratorAccess` identity was verified
    2026-12-08 with all read probes passing — use it for deploy. IDs stay redacted by policy.
-2. **Inputs for deploy:** admin alert email (replaces `admin@example.com`), final
-   `FrontendBaseUrl`, SAM artifact bucket name (still `REPLACE-ME-sam-artifacts` in `samconfig.toml`).
+2. **Frontend built, deployed, and verified — deliberately UNPUSHED (owner order).**
+   `frontend/` (Vite + React 18 + hand-rolled CSS tokens, no Tailwind — ruling: fewer moving
+   parts + hallmark token floor; gates unaffected) implements Home/Join/Play/Admin/AdminRoom,
+   subscribe-only Events client (snapshot-first, seq filter, backoff reconnect), mock mode
+   (`?mock=1`), and the admin-only 3D tug arena (three.js, lazy chunk 537 KB; player bundle
+   260 KB). Verified: `typecheck` + `build` clean, player-import grep gate clean, 390 px
+   screenshots clean, CDP-driven mock admin flow (create → start → live canvas) with 0 JS
+   errors, site 200 on `/` and `/join/:code`. Zip handoff for Chaitanya to push — no branches,
+   PRs, or pushes were made in this session.
 3. **Frontend** remains paused until the owner lifts the pause.
