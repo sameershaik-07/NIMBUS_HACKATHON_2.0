@@ -65,6 +65,7 @@
 
 | Date | Check | Result |
 |---|---|---|
+| 2026-12-08 | `test/load-ramp-smoke`: load ramp + join retry + smoke script | `py_compile` clean, `--help` exits 0 on both |
 | 2026-12-07 | `npm run typecheck` | CLEAN |
 | 2026-12-07 | `npm run build` + `vitest run` | BUILD OK; 8/8 tests pass |
 | 2026-12-07 | `python3 scripts/verify_logic.py` | PASS (spec 554/506 + 11 more) |
