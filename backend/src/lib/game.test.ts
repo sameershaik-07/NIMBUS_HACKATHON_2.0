@@ -4,9 +4,10 @@ import {
   ropeOffset,
   shuffled,
   rankPlayers,
+  rankQuizPlayers,
   ROOM_CODE_ALPHABET,
 } from "../../../shared/types.js";
-import { newRoomCode, mintPlayerToken, parsePlayerToken } from "./identity.js";
+import { newRoomCode, mintPlayerToken, parsePlayerToken, secureShuffle } from "./identity.js";
 
 describe("quizPointsForAnswer (problem-statement examples)", () => {
   it("60s timer: 6s -> 554, 54s -> 506", () => {
@@ -45,6 +46,13 @@ describe("shuffled", () => {
   });
 });
 
+describe("secureShuffle", () => {
+  it("preserves every question exactly once", () => {
+    const questions = Array.from({ length: 200 }, (_, i) => `q${i + 1}`);
+    expect([...secureShuffle(questions)].sort()).toEqual([...questions].sort());
+  });
+});
+
 describe("rankPlayers", () => {
   it("sorts by score desc, time asc", () => {
     const board = rankPlayers([
@@ -53,6 +61,17 @@ describe("rankPlayers", () => {
       { playerId: "c", name: "C", score: 200, totalTimeMs: 9000 },
     ]);
     expect(board.map((p) => p.playerId)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("rankQuizPlayers", () => {
+  it("derives timeout time from unanswered questions without writing player rows", () => {
+    const board = rankQuizPlayers([
+      { playerId: "a", name: "A", score: 500, totalTimeMs: 1000, answeredCount: 1 },
+      { playerId: "b", name: "B", score: 500, totalTimeMs: 2000, answeredCount: 2 },
+    ], 2, 60);
+    expect(board.map((player) => player.playerId)).toEqual(["b", "a"]);
+    expect(board.find((player) => player.playerId === "a")?.totalTimeMs).toBe(61000);
   });
 });
 
