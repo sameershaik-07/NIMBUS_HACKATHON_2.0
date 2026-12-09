@@ -99,6 +99,8 @@ export interface CreateGameResponse {
 export const JoinRequestSchema = z.object({
   roomCode: z
     .string()
+    .trim()
+    .toUpperCase()
     .length(ROOM_CODE_LENGTH)
     .regex(/^[A-Z2-9]+$/),
   nickname: z.string().trim().min(1).max(MAX_NICKNAME),
@@ -120,6 +122,11 @@ export const SubmitRequestSchema = z.object({
   option: OptionKeySchema,
 });
 export type SubmitRequest = z.infer<typeof SubmitRequestSchema>;
+
+export const LockRequestSchema = z.object({
+  index: z.number().int().nonnegative(),
+}).strict();
+export type LockRequest = z.infer<typeof LockRequestSchema>;
 
 export interface SubmitResponse {
   accepted: boolean;
@@ -205,6 +212,7 @@ export type PlayEvent =
       winnerText: string;
       // tug only (team scores stay on the admin channel):
       winningTeam?: "A" | "B";
+      ropeOffset?: number;
     }
   | {
       // Tug rope sync for player phones (Doomsday Arena: same rope everywhere).
@@ -276,4 +284,21 @@ export function rankPlayers(
   return [...players]
     .sort((a, b) => b.score - a.score || a.totalTimeMs - b.totalTimeMs)
     .map((p, i) => ({ rank: i + 1, ...p }));
+}
+
+/** Include timeout time for every presented quiz question a player missed. */
+export function rankQuizPlayers<T extends {
+  playerId: string;
+  name: string;
+  score: number;
+  totalTimeMs: number;
+  answeredCount: number;
+}>(players: readonly T[], questionsPresented: number, timeLimitSec: number): LeaderboardEntry[] {
+  const timeoutMs = Math.max(0, timeLimitSec) * 1000;
+  return rankPlayers(players.map((player) => ({
+    playerId: player.playerId,
+    name: player.name,
+    score: player.score,
+    totalTimeMs: player.totalTimeMs + Math.max(0, questionsPresented - player.answeredCount) * timeoutMs,
+  })));
 }

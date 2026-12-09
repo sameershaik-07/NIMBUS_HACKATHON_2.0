@@ -2,6 +2,7 @@ import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { BatchGetCommand } from "@aws-sdk/lib-dynamodb";
 import {
   rankPlayers,
+  rankQuizPlayers,
   ropeOffset,
   type AdminSnapshot,
   type LeaderboardEntry,
@@ -33,7 +34,16 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     finished: boolean;
   }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount, finished");
 
-  const leaderboard: LeaderboardEntry[] = rankPlayers(rows);
+  const questionsPresented =
+    game.currentQuestionIndex < 0
+      ? 0
+      : game.status === "ACTIVE"
+        ? game.currentQuestionIndex
+        : game.currentQuestionIndex + 1;
+  const leaderboard: LeaderboardEntry[] =
+    game.gameType === "LIVE_QUIZ"
+      ? rankQuizPlayers(rows, questionsPresented, game.timeLimitSec ?? 60)
+      : rankPlayers(rows);
   // Current question for the admin header, WITH the answer key (admin-only).
   let currentQ: AdminSnapshot["currentQuestion"];
   if (game.currentQuestionIndex >= 0 && game.currentQuestionIndex < game.questionIds.length) {

@@ -1,47 +1,54 @@
-"""Load test: N simulated players join + answer a Live Quiz round over HTTP.
+"""Load test a Live Quiz room with simulated joins and one answer burst.
 
-Measures submit->ack latency and checks for duplicate scoring.
-Needs a deployed stack. Ramp example:
-  python3 scripts/load_test.py --url $HTTP_API --room ABC123 --ramp 100,300,500
-Single level:
-  python3 scripts/load_test.py --url $HTTP_API --room ABC123 --players 100
+Join all requested players while the room is still in LOBBY, then have the
+admin start it. The script waits for Q1 and measures one concurrent submit
+burst. Ramp values are cumulative targets in the same room (100,300,500 means
+join 100, then 200 more, then 200 more); answering never happens between waves.
+
+Needs a deployed stack. Example:
+  python3 scripts/load_test.py --url "$HTTP_API" --room ABC123 --ramp 100,300,500
 """
 import argparse
-import statistics
+from collections import Counter
+import json
 import sys
 import time
-import urllib.request
 import urllib.error
-import json
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 
 def post(url, payload, token=None):
     req = urllib.request.Request(
-        url, data=json.dumps(payload).encode(),
+        url,
+        data=json.dumps(payload).encode(),
         headers={"content-type": "application/json", **({"authorization": f"Bearer {token}"} if token else {})},
         method="POST",
     )
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.load(r), (time.perf_counter() - t0) * 1000
-    except urllib.error.HTTPError as e:
-        return {"_http": e.code, "_body": e.read().decode()[:200]}, (time.perf_counter() - t0) * 1000
+        with urllib.request.urlopen(req, timeout=15) as response:
+            return json.load(response), (time.perf_counter() - t0) * 1000
+    except urllib.error.HTTPError as error:
+        return {"_http": error.code, "_body": error.read().decode()[:200]}, (time.perf_counter() - t0) * 1000
+    except (TimeoutError, urllib.error.URLError) as error:
+        return {"_error": str(error)}, (time.perf_counter() - t0) * 1000
 
 
 def get(url, token=None):
     req = urllib.request.Request(
         url,
-        headers={**({"authorization": f"Bearer {token}"} if token else {})},
+        headers={"authorization": f"Bearer {token}"} if token else {},
         method="GET",
     )
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.load(r), (time.perf_counter() - t0) * 1000
-    except urllib.error.HTTPError as e:
-        return {"_http": e.code, "_body": e.read().decode()[:200]}, (time.perf_counter() - t0) * 1000
+        with urllib.request.urlopen(req, timeout=15) as response:
+            return json.load(response), (time.perf_counter() - t0) * 1000
+    except urllib.error.HTTPError as error:
+        return {"_http": error.code, "_body": error.read().decode()[:200]}, (time.perf_counter() - t0) * 1000
+    except (TimeoutError, urllib.error.URLError) as error:
+        return {"_error": str(error)}, (time.perf_counter() - t0) * 1000
 
 
 def percentile(data, p):
@@ -57,96 +64,136 @@ def percentile(data, p):
     return float(ordered[lo] * (1 - frac) + ordered[hi] * frac)
 
 
-def run_level(base, room, players, team, option):
-    print(f"\n--- level: {players} players (team {team}) ---")
-    print(f"joining {players} players to {room} ...")
-    tokens = []
-    pending = list(range(players))
-    # Two passes: players retry once, like a real user tapping Join again.
-    for attempt in (1, 2):
+def join_to_count(base, room, target, team, tokens, workers):
+    if target < len(tokens):
+        print(f"ramp targets must increase; {target} is below {len(tokens)} joined")
+        return False
+    pending = list(range(len(tokens), target))
+    failure_counts = Counter()
+    for attempt in range(1, 4):
         if not pending:
             break
-        with ThreadPoolExecutor(max_workers=20) as ex:
-            futs = [(i, ex.submit(post, f"{base}/join",
-                    {"roomCode": room, "nickname": f"bot{i}", "team": team}))
-                    for i in pending]
+        print(f"joining {len(pending)} additional players (target {target}) ...")
+        with ThreadPoolExecutor(max_workers=min(workers, len(pending))) as executor:
+            futures = [
+                (index, executor.submit(
+                    post,
+                    f"{base}/join",
+                    {"roomCode": room, "nickname": f"bot{index}", "team": team},
+                ))
+                for index in pending
+            ]
             pending = []
-            for i, f in futs:
-                body, _ = f.result()
-                if "playerToken" in body:
+            for index, future in futures:
+                body, _ = future.result()
+                if isinstance(body, dict) and "playerToken" in body:
                     tokens.append(body["playerToken"])
                 else:
-                    pending.append(i)
-        if pending:
+                    pending.append(index)
+                    if isinstance(body, dict) and body.get("_http"):
+                        failure_counts[f"HTTP {body['_http']}"] += 1
+                    elif isinstance(body, dict) and body.get("_error"):
+                        failure_counts["transport error"] += 1
+                    else:
+                        failure_counts["unexpected response"] += 1
+        if failure_counts:
+            print(f"join failures so far: {dict(failure_counts)}")
+        if pending and attempt < 3:
             print(f"attempt {attempt}: {len(pending)} joins failed, retrying ...")
-    print(f"joined {len(tokens)}/{players}")
-    if not tokens:
-        print("no joins succeeded — is the room in LOBBY?")
-        return None
+            time.sleep(0.1 * attempt)
+    print(f"joined {len(tokens)}/{target}")
+    return len(tokens) == target
 
-    # Discover the active question from one player's snapshot.
-    state, _ = get(f"{base}/state?gameId={room}", token=tokens[0])
-    active = (state.get("activeQuestion") or {}) if isinstance(state, dict) else {}
-    qid = active.get("qId")
-    if not qid:
-        print("no active question — ask the admin to Start, then re-run.")
-        return {"joined": len(tokens), "answered": 0, "note": "no-active-question"}
 
-    print(f"answering {qid} with option {option} ...")
+def wait_for_question(base, room, token, timeout_sec):
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        state, _ = get(f"{base}/state?gameId={room}", token=token)
+        if isinstance(state, dict) and state.get("status") == "ACTIVE":
+            active = state.get("activeQuestion") or {}
+            if active.get("qId"):
+                return active
+        if isinstance(state, dict) and state.get("_http"):
+            print(f"state request failed: HTTP {state['_http']} {state.get('_body', '')}")
+            return None
+        time.sleep(1)
+    return None
+
+
+def answer_burst(base, room, qid, tokens, option, workers):
+    print(f"answering {qid} with {len(tokens)} players ...")
     latencies = []
     duplicates = 0
     accepted = 0
     errors = 0
-    with ThreadPoolExecutor(max_workers=20) as ex:
-        futs = [ex.submit(post, f"{base}/games/{room}/submit",
-                {"qId": qid, "option": option}, token=t)
-                for t in tokens]
-        for f in futs:
-            body, ms = f.result()
-            latencies.append(ms)
+    error_counts = Counter()
+    with ThreadPoolExecutor(max_workers=min(workers, len(tokens))) as executor:
+        futures = [
+            executor.submit(post, f"{base}/games/{room}/submit", {"qId": qid, "option": option}, token=token)
+            for token in tokens
+        ]
+        for future in futures:
+            body, elapsed_ms = future.result()
+            latencies.append(elapsed_ms)
             if isinstance(body, dict) and body.get("accepted"):
                 accepted += 1
                 if body.get("duplicate"):
                     duplicates += 1
             else:
                 errors += 1
-    latencies.sort()
+                if isinstance(body, dict) and body.get("_http"):
+                    error_counts[f"HTTP {body['_http']}"] += 1
+                elif isinstance(body, dict) and body.get("_error"):
+                    error_counts["transport error"] += 1
+                else:
+                    error_counts["rejected answer"] += 1
     p50 = percentile(latencies, 50)
     p95 = percentile(latencies, 95)
-    print(f"answered: {accepted}/{len(tokens)} accepted, "
-          f"{duplicates} duplicate:true, {errors} rejected/errors")
-    print(f"submit->ack: p50={p50:.0f}ms p95={p95:.0f}ms "
-          f"(SLO: p95 < 250ms)")
-    return {"joined": len(tokens), "answered": accepted,
-            "duplicates": duplicates, "errors": errors,
-            "p50": round(p50, 1), "p95": round(p95, 1)}
+    print(f"answered: {accepted}/{len(tokens)} accepted, {duplicates} duplicate:true, {errors} rejected/errors")
+    if error_counts:
+        print(f"submit failures: {dict(error_counts)}")
+    print(f"submit->ack: p50={p50:.0f}ms p95={p95:.0f}ms (SLO: p95 < 250ms)")
+    return {"joined": len(tokens), "answered": accepted, "duplicates": duplicates,
+            "errors": errors, "p50": round(p50, 1), "p95": round(p95, 1)}
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--url", required=True, help="HttpApi base URL")
-    ap.add_argument("--room", required=True)
-    ap.add_argument("--players", type=int, default=50)
-    ap.add_argument("--ramp", default="",
-                    help="Comma-separated player levels, e.g. 100,300,500 (overrides --players)")
-    ap.add_argument("--team", default="A", choices=["A", "B"])
-    ap.add_argument("--option", default="A", choices=["A", "B", "C", "D"])
-    args = ap.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", required=True, help="HttpApi base URL")
+    parser.add_argument("--room", required=True, help="Fresh Live Quiz room in LOBBY with no existing players")
+    parser.add_argument("--players", type=int, default=50)
+    parser.add_argument("--ramp", default="", help="Cumulative targets such as 100,300,500")
+    parser.add_argument("--team", default="A", choices=["A", "B"])
+    parser.add_argument("--option", default="A", choices=["A", "B", "C", "D"])
+    parser.add_argument("--workers", type=int, default=100, help="Maximum in-flight HTTP requests")
+    parser.add_argument("--start-timeout", type=int, default=300, help="Seconds to wait for the admin to start")
+    args = parser.parse_args()
+    if args.players < 1 or args.workers < 1 or args.start_timeout < 1:
+        parser.error("players, workers, and start-timeout must be positive")
 
     base = args.url.rstrip("/")
-    levels = [int(x) for x in args.ramp.split(",") if x.strip().isdigit()] or [args.players]
+    levels = [int(value) for value in args.ramp.split(",") if value.strip()]
+    if not levels:
+        levels = [args.players]
+    if any(level < 1 for level in levels) or levels != sorted(set(levels)):
+        parser.error("ramp values must be positive, unique, and increasing")
 
-    results = []
-    for n in levels:
-        r = run_level(base, args.room, n, args.team, args.option)
-        if r is None:
-            sys.exit(1)
-        results.append((n, r))
+    tokens = []
+    for target in levels:
+        if not join_to_count(base, args.room, target, args.team, tokens, args.workers):
+            sys.exit(f"Only {len(tokens)} players joined; stop and use a fresh lobby room")
 
-    print("\n=== ramp summary ===")
-    for n, r in results:
-        print(f"{n}: {r}")
-    print("Paste p50/p95 into docs/SRS.md §10.")
+    print(f"All {len(tokens)} players joined. Start the Live Quiz in the admin screen now.")
+    question = wait_for_question(base, args.room, tokens[0], args.start_timeout)
+    if not question:
+        sys.exit("No active question observed before timeout; start the room and re-run with a fresh lobby")
+
+    result = answer_burst(base, args.room, question["qId"], tokens, args.option, args.workers)
+    print(f"\nLoad result: {result}")
+    print("This measures join waves and one answer burst; it does not measure WebSocket delivery or a full 10-question game.")
+    print("Paste measured p50/p95 into docs/SRS.md §10 after recording the room size and worker count.")
+    if result["errors"] or result["answered"] != len(tokens):
+        sys.exit("Load test failed: not every player received an accepted answer")
 
 
 if __name__ == "__main__":

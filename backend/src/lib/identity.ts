@@ -1,4 +1,4 @@
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomInt, createHash, timingSafeEqual } from "node:crypto";
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from "../../../shared/types.js";
 
 export function newRoomCode(rand: () => number = Math.random): string {
@@ -11,6 +11,15 @@ export function newRoomCode(rand: () => number = Math.random): string {
 
 export function newId(prefix = ""): string {
   return `${prefix}${randomBytes(8).toString("hex")}`;
+}
+
+export function secureShuffle<T>(values: readonly T[]): T[] {
+  const result = [...values];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
 }
 
 export function newPlayerSecret(): string {

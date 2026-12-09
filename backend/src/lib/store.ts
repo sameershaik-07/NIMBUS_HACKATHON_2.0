@@ -1,4 +1,4 @@
-import { GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer } from "./dynamo.js";
 import { parsePlayerToken, hashSecret, secretsEqual } from "./identity.js";
 
@@ -14,6 +14,7 @@ export interface GameMeta {
   currentQuestionIndex: number;
   questionStartedAt?: number;
   questionDeadlineAt?: number;
+  startedAt?: number;
   answeredThisQuestion: number;
   teamACount: number;
   teamBCount: number;
@@ -25,6 +26,7 @@ export interface GameMeta {
   playersFinished: number;
   seq: number;
   createdAt: number;
+  ttl?: number;
 }
 
 export interface PlayerRow {
@@ -41,15 +43,21 @@ export interface PlayerRow {
 }
 
 export async function getGame(gameId: string): Promise<GameMeta | null> {
-  const res = await ddb.send(new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: SK_META } }));
-  return (res.Item as GameMeta | undefined) ?? null;
+  const res = await ddb.send(
+    new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: SK_META }, ConsistentRead: true }),
+  );
+  const game = res.Item as GameMeta | undefined;
+  if (!game || (game.ttl != null && game.ttl <= Math.floor(Date.now() / 1000))) return null;
+  return game;
 }
 
 export async function getPlayer(gameId: string, playerId: string): Promise<PlayerRow | null> {
   const res = await ddb.send(
-    new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: skPlayer(playerId) } }),
+    new GetCommand({ TableName: TABLE_NAME, Key: { PK: pk(gameId), SK: skPlayer(playerId) }, ConsistentRead: true }),
   );
-  return (res.Item as PlayerRow | undefined) ?? null;
+  const player = res.Item as (PlayerRow & { ttl?: number }) | undefined;
+  if (!player || (player.ttl != null && player.ttl <= Math.floor(Date.now() / 1000))) return null;
+  return player;
 }
 
 /**
@@ -68,6 +76,7 @@ export async function listPlayers<T = PlayerRow>(
         TableName: TABLE_NAME,
         KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
         ExpressionAttributeValues: { ":pk": pk(gameId), ":p": "P#" },
+        ConsistentRead: true,
         ...(projection
           ? {
               ProjectionExpression: projection,
@@ -82,6 +91,33 @@ export async function listPlayers<T = PlayerRow>(
     startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
   } while (startKey);
   return out;
+}
+
+/** BatchGet supports at most 100 keys and may return fewer when keys are throttled. */
+export async function batchGetItems<T>(keys: Record<string, string>[], consistentRead = true): Promise<T[]> {
+  const chunks: Record<string, string>[][] = [];
+  for (let i = 0; i < keys.length; i += 100) chunks.push(keys.slice(i, i + 100));
+
+  const results = await Promise.all(chunks.map(async (chunk) => {
+    const items: T[] = [];
+    let pending = chunk;
+    for (let attempt = 0; pending.length > 0; attempt++) {
+      const response = await ddb.send(
+        new BatchGetCommand({
+          RequestItems: { [TABLE_NAME]: { Keys: pending, ConsistentRead: consistentRead } },
+        }),
+      );
+      items.push(...((response.Responses?.[TABLE_NAME] ?? []) as T[]));
+      pending = (response.UnprocessedKeys?.[TABLE_NAME]?.Keys ?? []) as Record<string, string>[];
+      if (pending.length > 0) {
+        if (attempt >= 4) throw new Error(`BatchGet left ${pending.length} unprocessed keys after retries`);
+        const delayMs = 25 * 2 ** attempt + Math.floor(Math.random() * 25);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+    return items;
+  }));
+  return results.flat();
 }
 
 /** Verify `Authorization: Bearer <playerToken>` for /state and /submit. */

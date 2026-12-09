@@ -19,7 +19,13 @@ const signer = new SignatureV4({
 
 async function postEvent(channel: string, events: string[]): Promise<void> {
   if (!HTTP_DOMAIN) {
-    if (process.env.NODE_ENV !== "test") console.log(`[events:skip] ${channel}`, events);
+    // Log only routing metadata. Event payloads can contain the post-lock
+    // answer key (QUESTION_LOCKED); never print them, even on a misconfigured
+    // deploy where publishing is skipped.
+    if (process.env.NODE_ENV !== "test") {
+      const type = events.length > 0 ? (JSON.parse(events[0]) as { event?: { type?: string } }).event?.type : undefined;
+      console.log(`[events:skip] ${channel}${type ? ` ${type}` : ""}`);
+    }
     return;
   }
   const url = new URL(`https://${HTTP_DOMAIN}/event`);

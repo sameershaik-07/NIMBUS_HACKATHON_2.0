@@ -73,25 +73,30 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       try {
         for (let i = 0; i < questions.length; i += chunkSize) {
           const chunk = questions.slice(i, i + chunkSize);
-          await ddb.send(
-            new BatchWriteCommand({
-              RequestItems: {
-                [TABLE_NAME]: chunk.map((q, j) => ({
-                  PutRequest: {
-                    Item: {
-                      PK: pk(gameId),
-                      SK: skQuestion(questionIds[i + j]),
-                      qId: questionIds[i + j],
-                      text: q.text,
-                      options: q.options,
-                      correctOption: q.correctOption,
-                      ttl: ttl24h(),
-                    },
-                  },
-                })),
+          let pending = chunk.map((q, j) => ({
+            PutRequest: {
+              Item: {
+                PK: pk(gameId),
+                SK: skQuestion(questionIds[i + j]),
+                qId: questionIds[i + j],
+                text: q.text,
+                options: q.options,
+                correctOption: q.correctOption,
+                ttl: ttl24h(),
               },
-            }),
-          );
+            },
+          }));
+          for (let attempt = 0; pending.length > 0; attempt++) {
+            const result = await ddb.send(
+              new BatchWriteCommand({ RequestItems: { [TABLE_NAME]: pending } }),
+            );
+            pending = (result.UnprocessedItems?.[TABLE_NAME] ?? []) as typeof pending;
+            if (pending.length > 0) {
+              if (attempt >= 4) throw new Error(`Question batch left ${pending.length} unprocessed items`);
+              const delayMs = 25 * 2 ** attempt + Math.floor(Math.random() * 25);
+              await new Promise((resolve) => setTimeout(resolve, delayMs));
+            }
+          }
         }
       } catch (bankErr) {
         // Don't leave an orphan META with a partial bank — roll back the room.
