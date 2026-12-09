@@ -1,9 +1,9 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { UpdateCommand, BatchGetCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, UpdateCommand, type UpdateCommandOutput } from "@aws-sdk/lib-dynamodb";
 import type { OptionKey } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META, skQuestion } from "../lib/dynamo.js";
 import { getGame } from "../lib/store.js";
-import { bad, conflict, notFound, ok, unauthorized } from "../lib/responses.js";
+import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin, publishPlay } from "../lib/events.js";
 import { scheduleLock } from "../lib/scheduler.js";
 
@@ -29,18 +29,35 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     return ok({ finished: true });
   }
 
+  const qId = game.questionIds[nextIdx];
+  const question = await ddb
+    .send(
+      new GetCommand({
+        TableName: TABLE_NAME,
+        Key: { PK: pk(gameId), SK: skQuestion(qId) },
+        ConsistentRead: true,
+      }),
+    )
+    .catch((err: unknown) => {
+      console.error("next question read failed", err, { gameId, index: nextIdx });
+      return null;
+    });
+  const q = question?.Item as { text: string; options: Record<OptionKey, string> } | undefined;
+  if (!q) return serverError("Question data unavailable");
+
   const now = Date.now();
   const T = game.timeLimitSec ?? 60;
   const deadline = now + T * 1000;
-  const upd = await ddb
-    .send(
+  let upd: UpdateCommandOutput;
+  try {
+    upd = await ddb.send(
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { PK: pk(gameId), SK: SK_META },
         UpdateExpression:
           "SET currentQuestionIndex = :idx, questionStartedAt = :now, questionDeadlineAt = :dl, answeredThisQuestion = :zero, #st = :active ADD #seq :one",
-        ConditionExpression: "#st = :res AND currentQuestionIndex = :cur",
-        ExpressionAttributeNames: { "#st": "status", "#seq": "seq" },
+        ConditionExpression: "#st = :res AND currentQuestionIndex = :cur AND #ttl > :ttl",
+        ExpressionAttributeNames: { "#st": "status", "#seq": "seq", "#ttl": "ttl" },
         ExpressionAttributeValues: {
           ":idx": nextIdx,
           ":now": now,
@@ -50,35 +67,34 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
           ":res": "QUESTION_RESULTS",
           ":cur": game.currentQuestionIndex,
           ":one": 1,
+          ":ttl": Math.floor(now / 1000),
         },
         ReturnValues: "ALL_NEW",
       }),
-    )
-    .catch(() => null);
-  if (!upd) return conflict("State changed, refresh admin view");
+    );
+  } catch (err: unknown) {
+    if ((err as { name?: string })?.name === "ConditionalCheckFailedException") {
+      return conflict("State changed, refresh admin view");
+    }
+    console.error("next state update failed", err, { gameId, index: nextIdx });
+    return serverError();
+  }
   const seq = (upd.Attributes as { seq: number }).seq;
 
-  const qId = game.questionIds[nextIdx];
-  const got = await ddb
-    .send(new BatchGetCommand({ RequestItems: { [TABLE_NAME]: { Keys: [{ PK: pk(gameId), SK: skQuestion(qId) }] } } }))
-    .catch(() => null);
-  const q = got?.Responses?.[TABLE_NAME]?.[0] as
-    | { text: string; options: Record<OptionKey, string> }
-    | undefined;
-  if (!q) return notFound("Question missing");
-
-  await publishPlay(gameId, seq, {
-    type: "QUESTION_PUSHED",
-    qId,
-    index: nextIdx,
-    text: q.text,
-    options: q.options,
-    timeLimitSec: T,
-    deadlineMs: deadline,
-  }).catch((e) => console.error("publish next failed", e));
-  await publishAdmin(gameId, seq, { type: "ANSWER_PROGRESS", answered: 0, total: game.playerCount, qId, index: nextIdx }).catch(
-    () => undefined,
-  );
-  await scheduleLock(gameId, nextIdx, deadline);
+  await Promise.all([
+    publishPlay(gameId, seq, {
+      type: "QUESTION_PUSHED",
+      qId,
+      index: nextIdx,
+      text: q.text,
+      options: q.options,
+      timeLimitSec: T,
+      deadlineMs: deadline,
+    }).catch((e) => console.error("publish next failed", e)),
+    publishAdmin(gameId, seq, { type: "ANSWER_PROGRESS", answered: 0, total: game.playerCount, qId, index: nextIdx }).catch(
+      () => undefined,
+    ),
+    scheduleLock(gameId, nextIdx, deadline),
+  ]);
   return ok({ index: nextIdx, seq });
 };

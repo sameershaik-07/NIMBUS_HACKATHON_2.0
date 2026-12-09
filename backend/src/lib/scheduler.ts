@@ -3,6 +3,7 @@ import { SchedulerClient, CreateScheduleCommand } from "@aws-sdk/client-schedule
 const scheduler = new SchedulerClient({});
 const ROLE_ARN = process.env.SCHEDULER_ROLE_ARN ?? "";
 const LOCK_FN_ARN = process.env.LOCK_FN_ARN ?? "";
+const DLQ_ARN = process.env.SCHEDULER_DLQ_ARN ?? "";
 
 export function scheduleName(gameId: string, index: number): string {
   return `nimbus-lock-${gameId}-${index}`.slice(0, 64);
@@ -22,11 +23,17 @@ export async function scheduleLock(gameId: string, index: number, atMs: number):
       new CreateScheduleCommand({
         Name: scheduleName(gameId, index),
         ScheduleExpression: expr,
+        ActionAfterCompletion: "DELETE",
         FlexibleTimeWindow: { Mode: "OFF" },
         Target: {
           Arn: LOCK_FN_ARN,
           RoleArn: ROLE_ARN,
           Input: JSON.stringify({ gameId, index }),
+          RetryPolicy: {
+            MaximumEventAgeInSeconds: 3600,
+            MaximumRetryAttempts: 5,
+          },
+          ...(DLQ_ARN ? { DeadLetterConfig: { Arn: DLQ_ARN } } : {}),
         },
       }),
     )

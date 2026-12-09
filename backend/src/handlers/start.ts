@@ -1,8 +1,8 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { UpdateCommand, BatchGetCommand } from "@aws-sdk/lib-dynamodb";
-import { shuffled, toPublicQuestion, type OptionKey } from "../../../shared/types.js";
-import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion } from "../lib/dynamo.js";
-import { getGame, listPlayers } from "../lib/store.js";
+import { UpdateCommand, type UpdateCommandOutput } from "@aws-sdk/lib-dynamodb";
+import { toPublicQuestion, type OptionKey } from "../../../shared/types.js";
+import { ddb, TABLE_NAME, pk, SK_META, skQuestion } from "../lib/dynamo.js";
+import { batchGetItems, getGame } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin, publishPlay } from "../lib/events.js";
 import { scheduleLock } from "../lib/scheduler.js";
@@ -25,16 +25,7 @@ interface QRow {
 }
 
 async function loadBank(gameId: string, ids: string[]): Promise<QRow[]> {
-  const out: QRow[] = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
-    const got = await ddb.send(
-      new BatchGetCommand({
-        RequestItems: { [TABLE_NAME]: { Keys: chunk.map((qId) => ({ PK: pk(gameId), SK: skQuestion(qId) })) } },
-      }),
-    );
-    out.push(...((got.Responses?.[TABLE_NAME] ?? []) as unknown as QRow[]));
-  }
+  const out = await batchGetItems<QRow>(ids.map((qId) => ({ PK: pk(gameId), SK: skQuestion(qId) })));
   const pos = new Map(ids.map((id, i) => [id, i]));
   return out.sort((a, b) => (pos.get(a.qId) ?? 0) - (pos.get(b.qId) ?? 0));
 }
@@ -54,40 +45,29 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   }
 
   const bank = await loadBank(gameId, game.questionIds);
-  if (!bank.length) return serverError("Question bank missing");
+  if (bank.length !== game.questionIds.length) return serverError("Question bank incomplete");
+  const now = Date.now();
+  const ttlNow = Math.floor(now / 1000);
 
   if (game.gameType === "TUG_OF_WAR") {
-    // Assign per-player Fisher-Yates orders (paginated read, concurrent writes).
-    const players = await listPlayers<{ playerId: string }>(gameId, "playerId");
-    const ids = players.map((p) => p.playerId);
-    // Apply orders with targeted updates (keeps the rest of each player row intact).
-    const results = await Promise.allSettled(
-      ids.map((playerId) =>
-        ddb.send(
-          new UpdateCommand({
-            TableName: TABLE_NAME,
-            Key: { PK: pk(gameId), SK: skPlayer(playerId) },
-            UpdateExpression: "SET #o = :o, lastStepAt = :now",
-            ExpressionAttributeNames: { "#o": "order" },
-            ExpressionAttributeValues: { ":o": shuffled(game.questionIds), ":now": Date.now() },
-          }),
-        ),
-      ),
-    );
-    if (results.some((r) => r.status === "rejected")) return serverError("Could not assign question orders");
-
-    const updated = await ddb.send(
-      new UpdateCommand({
-        TableName: TABLE_NAME,
-        Key: { PK: pk(gameId), SK: SK_META },
-        UpdateExpression: "SET #st = :active ADD #seq :one",
-        ConditionExpression: "#st = :lobby",
-        ExpressionAttributeNames: { "#st": "status", "#seq": "seq" },
-        ExpressionAttributeValues: { ":active": "ACTIVE", ":lobby": "LOBBY", ":one": 1 },
-        ReturnValues: "ALL_NEW",
-      }),
-    ).catch(() => null);
-    if (!updated) return conflict("Already started");
+    let updated: UpdateCommandOutput;
+    try {
+      updated = await ddb.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK: pk(gameId), SK: SK_META },
+          UpdateExpression: "SET #st = :active, startedAt = :now ADD #seq :one",
+          ConditionExpression: "#st = :lobby AND #ttl > :ttl",
+          ExpressionAttributeNames: { "#st": "status", "#seq": "seq", "#ttl": "ttl" },
+          ExpressionAttributeValues: { ":active": "ACTIVE", ":lobby": "LOBBY", ":one": 1, ":now": now, ":ttl": ttlNow },
+          ReturnValues: "ALL_NEW",
+        }),
+      );
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "ConditionalCheckFailedException") return conflict("Already started");
+      console.error("start tug state update failed", err, { gameId });
+      return serverError();
+    }
     const seq = (updated.Attributes as { seq: number }).seq;
 
     const publicBank = bank.map(toPublicQuestion);
@@ -99,38 +79,51 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   }
 
   // LIVE_QUIZ — push question 1.
-  const now = Date.now();
   const T = game.timeLimitSec ?? 60;
   const deadline = now + T * 1000;
-  const upd = await ddb
-    .send(
+  let upd: UpdateCommandOutput;
+  try {
+    upd = await ddb.send(
       new UpdateCommand({
         TableName: TABLE_NAME,
         Key: { PK: pk(gameId), SK: SK_META },
         UpdateExpression:
-          "SET #st = :active, currentQuestionIndex = :zero, questionStartedAt = :now, questionDeadlineAt = :dl, answeredThisQuestion = :zero ADD #seq :one",
-        ConditionExpression: "#st = :lobby",
-        ExpressionAttributeNames: { "#st": "status", "#seq": "seq" },
-        ExpressionAttributeValues: { ":active": "ACTIVE", ":lobby": "LOBBY", ":zero": 0, ":now": now, ":dl": deadline, ":one": 1 },
+          "SET #st = :active, startedAt = :now, currentQuestionIndex = :zero, questionStartedAt = :now, questionDeadlineAt = :dl, answeredThisQuestion = :zero ADD #seq :one",
+        ConditionExpression: "#st = :lobby AND #ttl > :ttl",
+        ExpressionAttributeNames: { "#st": "status", "#seq": "seq", "#ttl": "ttl" },
+        ExpressionAttributeValues: {
+          ":active": "ACTIVE",
+          ":lobby": "LOBBY",
+          ":zero": 0,
+          ":now": now,
+          ":dl": deadline,
+          ":one": 1,
+          ":ttl": ttlNow,
+        },
         ReturnValues: "ALL_NEW",
       }),
-    )
-    .catch(() => null);
-  if (!upd) return conflict("Already started");
+    );
+  } catch (err: unknown) {
+    if ((err as { name?: string })?.name === "ConditionalCheckFailedException") return conflict("Already started");
+    console.error("start quiz state update failed", err, { gameId });
+    return serverError();
+  }
   const seq = (upd.Attributes as { seq: number }).seq;
   const q = bank[0];
-  await publishPlay(gameId, seq, {
-    type: "QUESTION_PUSHED",
-    qId: q.qId,
-    index: 0,
-    text: q.text,
-    options: q.options,
-    timeLimitSec: T,
-    deadlineMs: deadline,
-  }).catch((e) => console.error("publish q1 failed", e));
-  await publishAdmin(gameId, seq, { type: "ANSWER_PROGRESS", answered: 0, total: game.playerCount, qId: q.qId, index: 0 }).catch(
-    () => undefined,
-  );
-  await scheduleLock(gameId, 0, deadline);
+  await Promise.all([
+    publishPlay(gameId, seq, {
+      type: "QUESTION_PUSHED",
+      qId: q.qId,
+      index: 0,
+      text: q.text,
+      options: q.options,
+      timeLimitSec: T,
+      deadlineMs: deadline,
+    }).catch((e) => console.error("publish q1 failed", e)),
+    publishAdmin(gameId, seq, { type: "ANSWER_PROGRESS", answered: 0, total: game.playerCount, qId: q.qId, index: 0 }).catch(
+      () => undefined,
+    ),
+    scheduleLock(gameId, 0, deadline),
+  ]);
   return ok({ started: true, seq, index: 0 });
 };

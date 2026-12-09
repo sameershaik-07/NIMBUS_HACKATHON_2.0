@@ -152,6 +152,14 @@ Resources:
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      StageName: $default
+      AccessLogSettings:
+        DestinationArn: !GetAtt HttpApiAccessLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","routeKey":"$context.routeKey","status":"$context.status","integrationStatus":"$context.integration.status","integrationLatency":"$context.integration.latency","responseLength":"$context.responseLength","requestTime":"$context.requestTime"}
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 2000
+        ThrottlingRateLimit: 1000
       CorsConfiguration:
         AllowOrigins:
           - !Ref FrontendBaseUrl
@@ -174,6 +182,8 @@ Resources:
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/createGame.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/create-game
       Events:
         Post:
           Type: HttpApi
@@ -184,14 +194,18 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:BatchWriteItem, dynamodb:DeleteItem]
+              Resource: !GetAtt ArenaTable.Arn
 
   JoinFn:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/join.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/join
       Events:
         Post:
           Type: HttpApi
@@ -200,8 +214,16 @@ Resources:
             Path: /join
             Method: POST
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                [
+                  dynamodb:GetItem,
+                  dynamodb:PutItem,
+                  dynamodb:UpdateItem,
+                  dynamodb:TransactWriteItems,
+                ]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
@@ -212,6 +234,8 @@ Resources:
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/getState.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/get-state
       Events:
         Get:
           Type: HttpApi
@@ -220,14 +244,18 @@ Resources:
             Path: /state
             Method: GET
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query]
+              Resource: !GetAtt ArenaTable.Arn
 
   AdminGetFn:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/adminGet.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/admin-get
       Events:
         Get:
           Type: HttpApi
@@ -238,18 +266,23 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query]
+              Resource: !GetAtt ArenaTable.Arn
 
   StartFn:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/start.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/start
       Environment:
         Variables:
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
           LOCK_FN_ARN: !GetAtt SchedulerLockFn.Arn
+          SCHEDULER_DLQ_ARN: !GetAtt SchedulerDlq.Arn
       Events:
         Post:
           Type: HttpApi
@@ -260,8 +293,10 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
@@ -272,16 +307,22 @@ Resources:
             - Effect: Allow
               Action: iam:PassRole
               Resource: !GetAtt SchedulerInvokeRole.Arn
+              Condition:
+                StringEquals:
+                  iam:PassedToService: scheduler.amazonaws.com
 
   NextFn:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/next.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/next
       Environment:
         Variables:
           SCHEDULER_ROLE_ARN: !GetAtt SchedulerInvokeRole.Arn
           LOCK_FN_ARN: !GetAtt SchedulerLockFn.Arn
+          SCHEDULER_DLQ_ARN: !GetAtt SchedulerDlq.Arn
       Events:
         Post:
           Type: HttpApi
@@ -292,8 +333,10 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
@@ -304,22 +347,37 @@ Resources:
             - Effect: Allow
               Action: iam:PassRole
               Resource: !GetAtt SchedulerInvokeRole.Arn
+              Condition:
+                StringEquals:
+                  iam:PassedToService: scheduler.amazonaws.com
 
   LockFn:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/lock.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/lock
       Events:
-        Post:
+        OwnerPost:
           Type: HttpApi
           Properties:
             ApiId: !Ref HttpApi
             Path: /games/{id}/lock
             Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+        PublicPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/lock-public
+            Method: POST
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
@@ -330,9 +388,13 @@ Resources:
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/schedulerLock.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/scheduler-lock
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
@@ -343,6 +405,11 @@ Resources:
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/submit.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/submit
+      Environment:
+        Variables:
+          SCHEDULER_LOCK_FN_ARN: !GetAtt SchedulerLockFn.Arn
       Events:
         Post:
           Type: HttpApi
@@ -351,18 +418,33 @@ Resources:
             Path: /games/{id}/submit
             Method: POST
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                [
+                  dynamodb:GetItem,
+                  dynamodb:PutItem,
+                  dynamodb:UpdateItem,
+                  dynamodb:Query,
+                  dynamodb:TransactWriteItems,
+                ]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
               Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+        - Statement:
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt SchedulerLockFn.Arn
 
   FinishFn:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ./
       Handler: dist/backend/src/handlers/finish.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/finish
       Events:
         Post:
           Type: HttpApi
@@ -373,12 +455,209 @@ Resources:
             Auth:
               Authorizer: CognitoAuthorizer
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref ArenaTable
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource: !GetAtt ArenaTable.Arn
         - Statement:
             - Effect: Allow
               Action: appsync:EventPublish
               Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  HttpApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/apigateway/access
+      RetentionInDays: 7
+
+  # Use separate managed Lambda log groups so this can be introduced without
+  # colliding with the /aws/lambda/* groups created by the live functions.
+  CreateGameLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/create-game
+      RetentionInDays: 7
+  JoinLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/join
+      RetentionInDays: 7
+  GetStateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/get-state
+      RetentionInDays: 7
+  AdminGetLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/admin-get
+      RetentionInDays: 7
+  StartLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/start
+      RetentionInDays: 7
+  NextLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/next
+      RetentionInDays: 7
+  LockLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/lock
+      RetentionInDays: 7
+  SchedulerLockLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/scheduler-lock
+      RetentionInDays: 7
+  SubmitLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/submit
+      RetentionInDays: 7
+  FinishLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/finish
+      RetentionInDays: 7
+
+  StartScheduleFailureMetric:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: StartLogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/start
+      FilterPattern: '"scheduleLock failed"'
+      MetricTransformations:
+        - MetricNamespace: Nimbus/Arena
+          MetricName: ScheduleCreateFailures
+          MetricValue: "1"
+
+  NextScheduleFailureMetric:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: NextLogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/next
+      FilterPattern: '"scheduleLock failed"'
+      MetricTransformations:
+        - MetricNamespace: Nimbus/Arena
+          MetricName: ScheduleCreateFailures
+          MetricValue: "1"
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-api-5xx
+      AlarmDescription: HTTP API returned at least one server error in five minutes.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref HttpApi
+        - Name: Stage
+          Value: $default
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  JoinLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-join-p95-latency
+      AlarmDescription: Join Lambda p95 exceeded one second for two of three five-minute periods.
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref JoinFn
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 1000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  SubmitLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-submit-p95-latency
+      AlarmDescription: Submit Lambda p95 exceeded one second for two of three five-minute periods.
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SubmitFn
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 1000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  SchedulerTargetErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-scheduler-target-errors
+      AlarmDescription: EventBridge Scheduler failed to invoke a target in five minutes.
+      Namespace: AWS/Scheduler
+      MetricName: TargetErrorCount
+      Dimensions:
+        - Name: ScheduleGroup
+          Value: default
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  SchedulerCreateFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-scheduler-create-failures
+      AlarmDescription: A game start or next-question handler failed to create its scheduler fallback.
+      Namespace: Nimbus/Arena
+      MetricName: ScheduleCreateFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  SchedulerDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub ${AWS::StackName}-scheduler-dlq
+      MessageRetentionPeriod: 604800
+      SqsManagedSseEnabled: true
+
+  SchedulerDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-scheduler-dlq-messages
+      AlarmDescription: A scheduler invocation failure was saved to the dead-letter queue.
+      Namespace: AWS/Scheduler
+      MetricName: InvocationsSentToDeadLetterCount
+      Dimensions:
+        - Name: ScheduleGroup
+          Value: default
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
 
   SchedulerInvokeRole:
     Type: AWS::IAM::Role
@@ -398,6 +677,9 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: !GetAtt SchedulerLockFn.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt SchedulerDlq.Arn
 
   # ------------------------------------------------------------- static hosting
   SiteBucket:

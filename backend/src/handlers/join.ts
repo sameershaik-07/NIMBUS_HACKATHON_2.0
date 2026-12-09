@@ -3,7 +3,7 @@ import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { JoinRequestSchema, MAX_TEAM_SIZE, type JoinResponse } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer, ttl24h } from "../lib/dynamo.js";
 import { getGame } from "../lib/store.js";
-import { newId, newPlayerSecret, hashSecret, mintPlayerToken } from "../lib/identity.js";
+import { newId, newPlayerSecret, hashSecret, mintPlayerToken, secureShuffle } from "../lib/identity.js";
 import { bad, conflict, created, notFound, serverError } from "../lib/responses.js";
 import { publishAdmin } from "../lib/events.js";
 
@@ -35,15 +35,17 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const secret = newPlayerSecret();
   const now = Date.now();
 
-  // Tug orders are assigned at start; quiz order = server order.
-  const order = game.gameType === "LIVE_QUIZ" ? [...game.questionIds] : [];
+  // Assign Tug order before the player row is committed. Start can then flip
+  // the room active without racing a second pass over all player rows.
+  const order = game.gameType === "LIVE_QUIZ" ? [...game.questionIds] : secureShuffle(game.questionIds);
 
   const countAttr = playerTeam === "A" ? "teamACount" : playerTeam === "B" ? "teamBCount" : null;
   // Concurrent joins to the same room can transaction-conflict on META even when
-  // no condition fails (DynamoDB optimistic locking). Retry those; only a
-  // ConditionalCheckFailed on the META update means the team is genuinely full.
-  let joinOutcome: "ok" | "conflict" = "ok";
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // no condition fails (DynamoDB optimistic locking). Retry those; inspect the
+  // latest META only when the atomic lobby/cap condition fails.
+  let joined = false;
+  const maxAttempts = 8;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       await ddb.send(
         new TransactWriteCommand({
@@ -79,20 +81,23 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
                 ...(countAttr
                   ? {
                       // if_not_exists is illegal in ConditionExpression — spell out the null case.
-                      ConditionExpression: `attribute_not_exists(#count) OR #count < :max`,
-                      ExpressionAttributeNames: { "#seq": "seq", "#count": countAttr },
+                      ConditionExpression: `#st = :lobby AND #ttl > :ttl AND (attribute_not_exists(#count) OR #count < :max)`,
+                      ExpressionAttributeNames: { "#seq": "seq", "#count": countAttr, "#st": "status", "#ttl": "ttl" },
                     }
-                  : { ExpressionAttributeNames: { "#seq": "seq" } }),
+                  : {
+                      ConditionExpression: "#st = :lobby AND #ttl > :ttl",
+                      ExpressionAttributeNames: { "#seq": "seq", "#st": "status", "#ttl": "ttl" },
+                    }),
                 ExpressionAttributeValues: countAttr
-                  ? { ":one": 1, ":zero": 0, ":max": MAX_TEAM_SIZE }
-                  : { ":one": 1 },
+                  ? { ":one": 1, ":zero": 0, ":max": MAX_TEAM_SIZE, ":lobby": "LOBBY", ":ttl": Math.floor(now / 1000) }
+                  : { ":one": 1, ":lobby": "LOBBY", ":ttl": Math.floor(now / 1000) },
                 ReturnValuesOnConditionCheckFailure: "ALL_OLD",
               },
             },
           ],
         }),
       );
-      joinOutcome = "ok";
+      joined = true;
       break;
     } catch (err: unknown) {
       if ((err as { name?: string })?.name !== "TransactionCanceledException") {
@@ -100,25 +105,24 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         return serverError();
       }
       const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
-      // META update is TransactItems[1]; ConditionalCheckFailed there = team genuinely full.
-      if (countAttr && (reasons[1]?.Code === "ConditionalCheckFailed" || reasons.length === 0)) {
-        joinOutcome = "conflict";
-        break;
+      // The META condition protects both room status and team capacity inside
+      // the transaction, so a concurrent Start cannot admit a late player.
+      if (reasons[1]?.Code === "ConditionalCheckFailed") {
+        const latest = await getGame(gameId);
+        if (!latest) return notFound("Room not found");
+        if (latest.status !== "LOBBY") return conflict("Game already started — ask admin for the next round");
+        if (countAttr && latest[countAttr] >= MAX_TEAM_SIZE) {
+          return conflict(`Team ${playerTeam} is full (max ${MAX_TEAM_SIZE})`);
+        }
       }
-      if (attempt === 2) {
-        // Retries exhausted — same user-facing result as before (client retries).
-        joinOutcome = "conflict";
-        break;
-      }
-      // Transient write-write conflict on META — back off and retry.
-      await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+      if (attempt === maxAttempts - 1) return conflict("Room is busy — please try again");
+      // META is a hot item during a join wave. Exponential jitter avoids a
+      // synchronized retry wave while keeping ordinary joins fast.
+      const maxDelayMs = Math.min(25 * 2 ** attempt, 500);
+      await new Promise((r) => setTimeout(r, Math.floor(Math.random() * maxDelayMs)));
     }
   }
-  if (joinOutcome === "conflict") {
-    return countAttr
-      ? conflict(`Team ${playerTeam} is full (max ${MAX_TEAM_SIZE})`)
-      : conflict("Join failed — please try again");
-  }
+  if (!joined) return conflict("Room is busy — please try again");
 
   const updated = await getGame(gameId);
   const seq = updated?.seq ?? 0;
@@ -147,7 +151,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       totalTimeMs: 0,
       answeredCount: 0,
       questionCount: game.questionCount,
-      order,
+      order: game.gameType === "TUG_OF_WAR" ? [] : order,
       seq,
     },
   };

@@ -9,5 +9,5 @@ s3_prefix = "nimbus-arena"
 region = "ap-south-1"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "FrontendBaseUrl=https://nimbus-arena.example.com"
+parameter_overrides = "FrontendBaseUrl=https://de5hg6our9u2p.cloudfront.net"
 image_repositories = []
