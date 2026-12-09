@@ -1,15 +1,16 @@
-const HTTP = (import.meta.env.VITE_HTTP_API as string | undefined) ?? "";
-const CACHE_KEY = "nimbus.backend.probe.v1";
+import { HTTP_BASE, isHttpConfigured as configured } from "./config";
+
+const CACHE_KEY = "nimbus.backend.probe.v2";
 
 export type BackendStatus = "unknown" | "reachable" | "unreachable" | "unconfigured";
 
 /**
  * One cheap request that proves the HTTP API answers at all.
- * Any HTTP response (even 400/404 for the bogus id) means reachable;
+ * Any HTTP response (even 401/404 for the bogus id) means reachable;
  * a thrown TypeError means network failure. Result is cached per session.
  */
 export async function probeBackend(): Promise<BackendStatus> {
-  if (!HTTP) return "unconfigured";
+  if (!configured()) return "unconfigured";
   try {
     const cached = sessionStorage.getItem(CACHE_KEY);
     if (cached === "reachable" || cached === "unreachable") return cached;
@@ -19,7 +20,7 @@ export async function probeBackend(): Promise<BackendStatus> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 6000);
   try {
-    await fetch(`${HTTP}/state/PROBE00`, { signal: ctrl.signal });
+    await fetch(`${HTTP_BASE}/state?gameId=PROBE00`, { signal: ctrl.signal });
     try {
       sessionStorage.setItem(CACHE_KEY, "reachable");
     } catch {
@@ -47,5 +48,13 @@ export async function probeBackend(): Promise<BackendStatus> {
 }
 
 export function isHttpConfigured(): boolean {
-  return HTTP !== "";
+  return configured();
+}
+
+export function clearProbeCache(): void {
+  try {
+    sessionStorage.removeItem(CACHE_KEY);
+  } catch {
+    /* ignore */
+  }
 }
