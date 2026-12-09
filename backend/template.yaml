@@ -52,6 +52,8 @@ Resources:
     Type: AWS::Cognito::UserPool
     Properties:
       UserPoolName: !Sub ${AWS::StackName}-admins
+      AutoVerifiedAttributes:
+        - email
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -63,7 +65,7 @@ Resources:
         AllowAdminCreateUserOnly: true
       AccountRecoverySetting:
         RecoveryMechanisms:
-          - Name: admin_only
+          - Name: verified_email
             Priority: 1
 
   AdminPoolClient:
@@ -72,6 +74,7 @@ Resources:
       ClientName: nimbus-admin-web
       UserPoolId: !Ref AdminPool
       GenerateSecret: false
+      EnableTokenRevocation: true
       ExplicitAuthFlows:
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
