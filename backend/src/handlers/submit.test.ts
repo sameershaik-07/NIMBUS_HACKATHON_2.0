@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+
+const store = vi.hoisted(() => ({
+  authPlayer: vi.fn(),
+  getGame: vi.fn(),
+  getPlayer: vi.fn(),
+}));
+const events = vi.hoisted(() => ({ publishAdmin: vi.fn(), publishPlay: vi.fn() }));
+const early = vi.hoisted(() => ({ requestEarlyLock: vi.fn() }));
+const finisher = vi.hoisted(() => ({ finishGame: vi.fn() }));
+const ddb = vi.hoisted(() => ({ send: vi.fn() }));
+
+vi.mock("../lib/store.js", () => store);
+vi.mock("../lib/events.js", () => events);
+vi.mock("../lib/earlyLock.js", () => early);
+vi.mock("../lib/finishGame.js", () => finisher);
+vi.mock("../lib/dynamo.js", () => ({
+  ddb,
+  TABLE_NAME: "TestTable",
+  pk: (gameId: string) => `GAME#${gameId}`,
+  SK_META: "META",
+  skPlayer: (playerId: string) => `P#${playerId}`,
+  skQuestion: (qId: string) => `Q#${qId}`,
+  skAnswer: (playerId: string, qId: string) => `A#${playerId}#${qId}`,
+  ttl24h: () => 9_999_999_999,
+}));
+
+import { handler } from "./submit.js";
+
+const questionIds = Array.from({ length: 10 }, (_, i) => `q${i}`);
+
+function game(playersFinished = 0) {
+  return {
+    gameId: "ABC234",
+    gameType: "TUG_OF_WAR" as const,
+    status: "ACTIVE" as const,
+    adminSub: "admin-1",
+    questionIds,
+    questionCount: questionIds.length,
+    pointsPerQuestion: 10,
+    currentQuestionIndex: 0,
+    startedAt: 1_000,
+    answeredThisQuestion: 0,
+    teamACount: 1,
+    teamBCount: 1,
+    teamAScore: 90,
+    teamBScore: 0,
+    teamATimeMs: 1_000,
+    teamBTimeMs: 0,
+    playerCount: 2,
+    playersFinished,
+    seq: 10,
+    createdAt: 500,
+    ttl: 9_999_999_999,
+  };
+}
+
+function player(answeredCount = 9) {
+  return {
+    playerId: "p-1",
+    name: "Ada",
+    team: "A" as const,
+    score: 90,
+    totalTimeMs: 1_000,
+    order: questionIds,
+    answeredCount,
+    finished: false,
+    lastStepAt: 2_000,
+    tokenHash: "hash",
+  };
+}
+
+function submitEvent() {
+  return {
+    pathParameters: { id: "ABC234" },
+    body: JSON.stringify({ qId: "q9", option: "A" }),
+    headers: { authorization: "Bearer player-token" },
+    requestContext: { timeEpoch: 3_000 },
+  } as unknown as Parameters<typeof handler>[0];
+}
+
+function isScoringTransaction(command: unknown): command is TransactWriteCommand {
+  return (
+    command instanceof TransactWriteCommand &&
+    command.input.TransactItems?.some((item) => item.Put != null) === true
+  );
+}
+
+function isRepairTransaction(command: unknown): command is TransactWriteCommand {
+  return (
+    command instanceof TransactWriteCommand &&
+    command.input.TransactItems?.length === 2 &&
+    command.input.TransactItems.every((item) => item.Update != null)
+  );
+}
+
+describe("tug finishing", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.authPlayer.mockResolvedValue(player(9));
+    store.getGame.mockResolvedValue(game(0));
+    store.getPlayer.mockResolvedValue(player(10));
+    events.publishAdmin.mockResolvedValue(undefined);
+    events.publishPlay.mockResolvedValue(undefined);
+    early.requestEarlyLock.mockResolvedValue(undefined);
+    finisher.finishGame.mockResolvedValue(undefined);
+    ddb.send.mockImplementation(async (command: unknown) => {
+      if (command instanceof GetCommand) {
+        const sk = (command.input.Key as { SK: string }).SK;
+        if (sk.startsWith("A#")) return {};
+        return { Item: { correctOption: "A" } };
+      }
+      if (isScoringTransaction(command) || isRepairTransaction(command)) return {};
+      throw new Error("unexpected command");
+    });
+  });
+
+  it("does not latch finishing from the stale pre-read count in the scoring transaction", async () => {
+    const response = await handler(submitEvent(), {} as never, (() => undefined) as never);
+    expect((response as { statusCode: number }).statusCode).toBe(200);
+
+    const scoring = ddb.send.mock.calls
+      .map(([command]) => command)
+      .find(isScoringTransaction);
+    expect(scoring).toBeDefined();
+    if (!scoring) throw new Error("missing scoring transaction");
+
+    const playerUpdate = scoring.input.TransactItems?.find((item) => item.Update?.Key?.SK === "P#p-1");
+    const metaUpdate = scoring.input.TransactItems?.find((item) => item.Update?.Key?.SK === "META");
+    expect(playerUpdate?.Update?.UpdateExpression ?? "").not.toContain("finished");
+    expect(metaUpdate?.Update?.UpdateExpression ?? "").not.toContain("playersFinished");
+
+    const repair = ddb.send.mock.calls
+      .map(([command]) => command)
+      .find(isRepairTransaction);
+    expect(repair).toBeDefined();
+    if (!repair) throw new Error("missing repair transaction");
+    expect(repair.input.TransactItems?.[0]?.Update?.UpdateExpression).toContain("finished = :true");
+    expect(finisher.finishGame).not.toHaveBeenCalled();
+  });
+});
