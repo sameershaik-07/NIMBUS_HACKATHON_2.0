@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { PageHeader } from "../components/site/PageHeader";
+import { DemoBar } from "../components/site/DemoBar";
+import { DemoRecovery } from "../components/site/DemoRecovery";
 import { QuestionBankSchema, type GameType, type OptionKey } from "../../../shared/types";
 import { api, loadAdminJwt, saveAdminJwt } from "../lib/api";
 import { cognitoLogin } from "../lib/auth";
@@ -198,10 +201,20 @@ export function Admin() {
   if (!jwt) {
     return (
       <main className="wrap-admin">
+        <PageHeader
+          mode="Host"
+          right={
+            <Link className="nav-login" to="/">
+              View site
+            </Link>
+          }
+        />
+        <p className="section-kicker">Projector access</p>
         <h1>Admin console</h1>
+        <DemoBar context="Can't reach the live backend to sign in" />
         <form
           className="card"
-          style={{ maxWidth: 440 }}
+          style={{ maxWidth: 440, marginTop: 14 }}
           onSubmit={(e) => {
             e.preventDefault();
             void login();
@@ -217,6 +230,7 @@ export function Admin() {
             </button>
           </div>
           {err && <p role="alert">{err}</p>}
+          {err && <DemoRecovery message={err} />}
         </form>
       </main>
     );
@@ -224,7 +238,17 @@ export function Admin() {
 
   return (
     <main className="wrap-admin">
+      <PageHeader
+        mode="Host"
+        right={
+          <Link className="nav-login" to="/">
+            View site
+          </Link>
+        }
+      />
+      <p className="section-kicker">New game</p>
       <h1>New room</h1>
+      <DemoBar context="Can't reach the live backend to create rooms" />
       <div className="tabbar" role="tablist" aria-label="Room setup">
         {(["create", "bank"] as Tab[]).map((t) => (
           <button
@@ -286,6 +310,7 @@ export function Admin() {
             </button>
           </div>
           {err && <p role="alert">{err}</p>}
+          {err && <DemoRecovery message={err} />}
         </div>
       )}
 

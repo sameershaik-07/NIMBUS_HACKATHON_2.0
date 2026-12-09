@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AdminSnapshot } from "../../../shared/types";
 import { api, loadAdminJwt } from "./api";
-import { mockApi } from "./mock";
+import { mockApi, isMockMode } from "./mock";
 
-export function isMockMode(): boolean {
-  return (
-    (import.meta.env.VITE_MOCK as string | undefined) === "true" ||
-    (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("mock"))
-  );
-}
+export { isMockMode };
 
 /** Admin snapshot with 2s polling fallback (covers missed admin events). */
 export function useAdminSnapshot(code: string): {

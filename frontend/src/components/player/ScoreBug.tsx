@@ -14,11 +14,14 @@ export function ScoreBug({ code, team, score, answered, total, live }: Props) {
     <div>
       <div className="kv">
         <span>
-          {code} ·{" "}
+          {code}
           {team !== "SOLO" && (
-            <span className={team === "A" ? "team-a-tag" : "team-b-tag"}>
-              {team === "A" ? "Heroes" : "Doom"}
-            </span>
+            <>
+              {" · "}
+              <span className={team === "A" ? "team-a-tag" : "team-b-tag"}>
+                {team === "A" ? "Heroes" : "Doom"}
+              </span>
+            </>
           )}
         </span>
         <span>{live ? "live" : "connecting…"}</span>

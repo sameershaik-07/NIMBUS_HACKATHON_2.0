@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { PageHeader } from "../components/site/PageHeader";
+import { DemoBar } from "../components/site/DemoBar";
+import { DemoRecovery } from "../components/site/DemoRecovery";
 import { FIGHTERS } from "../game/characters";
 import { api, saveToken } from "../lib/api";
 import { haptics } from "../lib/haptics";
@@ -50,8 +53,19 @@ export function Join() {
 
   return (
     <main className="wrap-player">
-      <h2>Join {roomCode.toUpperCase()}</h2>
-      <div className="card">
+      <PageHeader
+        code={roomCode.toUpperCase()}
+        mode="Join"
+        right={
+          <Link className="nav-login" to="/">
+            Home
+          </Link>
+        }
+      />
+      <DemoBar context="Can't reach the live backend to join this room" />
+      <p className="section-kicker">Pick a side</p>
+      <h2>Enter the arena</h2>
+      <div className="card" style={{ marginTop: 10 }}>
         <label htmlFor="nick">Nickname</label>
         <input
           id="nick"
@@ -100,6 +114,7 @@ export function Join() {
           </button>
         </div>
         {err && <p role="alert">{err}</p>}
+        {err && <DemoRecovery message={err} />}
       </div>
     </main>
   );
