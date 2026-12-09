@@ -173,6 +173,23 @@ export interface LeaderboardEntry {
   totalTimeMs: number;
 }
 
+/**
+ * Public pre-join room card. Deliberately contains no question text, answer
+ * key, admin identity or player names — only what the join screen needs.
+ */
+export interface RoomInfo {
+  gameId: string;
+  gameType: GameType;
+  status: GameStatus;
+  questionCount: number;
+  playerCount: number;
+  teamACount: number;
+  teamBCount: number;
+  teamCap: number;
+  /** True while the room still accepts players. */
+  joinable: boolean;
+}
+
 export interface AdminSnapshot {
   gameId: string;
   gameType: GameType;
