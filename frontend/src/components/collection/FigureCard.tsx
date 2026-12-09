@@ -1,25 +1,29 @@
-import type { Fighter } from "../../game/characters";
+import { characterSrc, TEAMS } from "../art/Characters";
+import type { Sticker } from "../../game/collection";
 
-const RARITY_LABEL: Record<Fighter["rarity"], string> = {
-  common: "Common",
-  rare: "Rare",
-  epic: "Epic",
-};
-
-/** Collectible figure card — blind-box style, original art only. */
-export function FigureCard({ fighter, owned }: { fighter: Fighter; owned: boolean }) {
+/** One album card. Locked cards keep the silhouette and the mascot colour. */
+export function FigureCard({ sticker, owned }: { sticker: Sticker; owned: boolean }) {
+  const meta = TEAMS[sticker.team];
   return (
-    <div
-      className={`figure-card rarity-${fighter.rarity} ${owned ? "" : "figure-locked"}`}
-      style={{ ["--fc" as string]: fighter.color, ["--fa" as string]: fighter.accent }}
-      aria-label={`${fighter.name}, ${RARITY_LABEL[fighter.rarity]}${owned ? "" : ", not yet collected"}`}
+    <article
+      className={`sticker-card ${owned ? "is-owned" : "is-locked"} sticker-${sticker.team.toLowerCase()}`}
+      aria-label={`${meta.name} ${sticker.pose} sticker${owned ? "" : ", not collected yet"}`}
     >
-      <span className="figure-toy" aria-hidden="true">
-        <span className="figure-head" />
-        <span className="figure-body" />
-      </span>
-      <span className="figure-name">{owned ? fighter.name : "???"}</span>
-      <span className="figure-title">{owned ? fighter.title : RARITY_LABEL[fighter.rarity]}</span>
-    </div>
+      <div className="sticker-art">
+        <img
+          src={characterSrc(sticker.team, sticker.pose)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+        />
+        <span className="sticker-foil" aria-hidden="true" />
+      </div>
+      <div className="sticker-copy">
+        <span className="sticker-team">{TEAMS[sticker.team].short} Team</span>
+        <strong>{owned ? sticker.name : "???"}</strong>
+        <span>{owned ? sticker.title : `${sticker.rarity} sticker`}</span>
+      </div>
+    </article>
   );
 }

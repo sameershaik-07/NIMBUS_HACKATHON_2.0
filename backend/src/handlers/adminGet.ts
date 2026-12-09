@@ -75,6 +75,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     ropeOffset: game.gameType === "TUG_OF_WAR" ? ropeOffset(game.teamAScore, game.teamBScore, game.pointsPerQuestion) : 0,
     leaderboard,
     seq: game.seq,
+    ...(game.questionDeadlineAt ? { questionDeadlineAt: game.questionDeadlineAt } : {}),
     ...(currentQ ? { currentQuestion: currentQ } : {}),
   };
   return ok(snap);

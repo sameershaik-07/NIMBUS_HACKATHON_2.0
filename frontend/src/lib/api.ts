@@ -1,14 +1,14 @@
 import type {
+  AdminSnapshot,
   CreateGameResponse,
   GameType,
   JoinResponse,
   OptionKey,
   PlayerSnapshot,
-  AdminSnapshot,
+  RoomInfo,
   SubmitResponse,
 } from "../../../shared/types";
-
-const HTTP = (import.meta.env.VITE_HTTP_API as string | undefined) ?? "";
+import { HTTP_BASE } from "./config";
 
 function tokenKey(gameId: string): string {
   return `nimbus.${gameId}.token`;
@@ -30,21 +30,78 @@ export function loadToken(gameId: string): string | null {
   }
 }
 
-async function call<T>(path: string, init: RequestInit, auth?: string): Promise<T> {
-  const res = await fetch(`${HTTP}${path}`, {
-    ...init,
-    headers: {
-      "content-type": "application/json",
-      ...(auth ? { authorization: auth.startsWith("Bearer ") ? auth : `Bearer ${auth}` } : {}),
-      ...(init.headers ?? {}),
-    },
-  });
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`);
-  return body as T;
+export function clearToken(gameId: string): void {
+  try {
+    localStorage.removeItem(tokenKey(gameId.toUpperCase()));
+  } catch {
+    /* ignore */
+  }
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+interface CallOpts {
+  method?: "GET" | "POST";
+  body?: unknown;
+  auth?: string;
+  timeoutMs?: number;
+}
+
+async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 12_000);
+  try {
+    const res = await fetch(`${HTTP_BASE}${path}`, {
+      method: opts.method ?? "GET",
+      signal: controller.signal,
+      headers: {
+        ...(opts.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(opts.auth
+          ? { authorization: opts.auth.startsWith("Bearer ") ? opts.auth : `Bearer ${opts.auth}` }
+          : {}),
+      },
+      ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+    });
+    const raw = await res.text();
+    let body: unknown = {};
+    if (raw) {
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        body = {};
+      }
+    }
+    if (!res.ok) {
+      const message =
+        (body as { error?: string; message?: string }).error ??
+        (body as { message?: string }).message ??
+        `HTTP ${res.status}`;
+      throw new ApiError(message, res.status);
+    }
+    return body as T;
+  } catch (err: unknown) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError("The arena took too long to answer. Try again.", 0);
+    }
+    throw new ApiError("Can't reach the arena. Check your connection.", 0);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export const api = {
+  roomInfo(gameId: string): Promise<RoomInfo> {
+    return call<RoomInfo>(`/rooms/${encodeURIComponent(gameId.toUpperCase())}`, { timeoutMs: 6000 });
+  },
+
   createRoom(args: {
     jwt: string;
     gameType: GameType;
@@ -54,54 +111,79 @@ export const api = {
   }): Promise<CreateGameResponse> {
     return call<CreateGameResponse>("/games", {
       method: "POST",
-      body: JSON.stringify({
+      auth: args.jwt,
+      body: {
         gameType: args.gameType,
         questions: args.questions,
-        ...(args.timeLimitSec ? { timeLimitSec: args.timeLimitSec } : {}),
+        ...(args.gameType === "LIVE_QUIZ" && args.timeLimitSec ? { timeLimitSec: args.timeLimitSec } : {}),
         ...(args.pointsPerQuestion ? { pointsPerQuestion: args.pointsPerQuestion } : {}),
-      }),
-    }, args.jwt);
+      },
+    });
   },
 
   join(roomCode: string, nickname: string, team?: "A" | "B"): Promise<JoinResponse> {
     return call<JoinResponse>("/join", {
       method: "POST",
-      body: JSON.stringify({ roomCode: roomCode.toUpperCase(), nickname, ...(team ? { team } : {}) }),
+      body: { roomCode: roomCode.toUpperCase(), nickname, ...(team ? { team } : {}) },
     });
   },
 
   state(gameId: string, token: string): Promise<PlayerSnapshot> {
-    return call<PlayerSnapshot>(`/state?gameId=${encodeURIComponent(gameId.toUpperCase())}`, { method: "GET" }, token);
+    return call<PlayerSnapshot>(`/state?gameId=${encodeURIComponent(gameId.toUpperCase())}`, { auth: token });
   },
 
   adminSnapshot(gameId: string, jwt: string): Promise<AdminSnapshot> {
-    return call<AdminSnapshot>(`/games/${encodeURIComponent(gameId.toUpperCase())}`, { method: "GET" }, jwt);
+    return call<AdminSnapshot>(`/games/${encodeURIComponent(gameId.toUpperCase())}`, { auth: jwt });
   },
 
   start(gameId: string, jwt: string): Promise<{ started: boolean; seq: number }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/start`, { method: "POST", body: "{}" }, jwt);
+    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/start`, {
+      method: "POST",
+      body: {},
+      auth: jwt,
+    });
   },
 
   next(gameId: string, jwt: string): Promise<{ advanced: boolean }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/next`, { method: "POST", body: "{}" }, jwt);
+    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/next`, {
+      method: "POST",
+      body: {},
+      auth: jwt,
+    });
   },
 
-  lock(gameId: string, index: number, jwt?: string): Promise<{ locked: boolean }> {
+  /** Owner-only early lock/reveal. */
+  lock(gameId: string, index: number, jwt: string): Promise<{ locked: boolean; already?: boolean }> {
     return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/lock`, {
       method: "POST",
-      body: JSON.stringify({ index }),
-    }, jwt);
+      body: { index },
+      auth: jwt,
+    });
+  },
+
+  /** Public deadline/all-answered fallback; the server repeats the guard. */
+  lockPublic(gameId: string, index: number): Promise<{ locked: boolean; already?: boolean }> {
+    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/lock-public`, {
+      method: "POST",
+      body: { index },
+      timeoutMs: 8000,
+    });
   },
 
   submit(gameId: string, token: string, qId: string, option: OptionKey): Promise<SubmitResponse> {
     return call<SubmitResponse>(`/games/${encodeURIComponent(gameId.toUpperCase())}/submit`, {
       method: "POST",
-      body: JSON.stringify({ qId, option }),
-    }, token);
+      body: { qId, option },
+      auth: token,
+    });
   },
 
   finish(gameId: string, jwt: string): Promise<{ finished: boolean }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/finish`, { method: "POST", body: "{}" }, jwt);
+    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/finish`, {
+      method: "POST",
+      body: {},
+      auth: jwt,
+    });
   },
 };
 
@@ -122,5 +204,13 @@ export function loadAdminJwt(): string | null {
     return localStorage.getItem(adminJwtKey());
   } catch {
     return null;
+  }
+}
+
+export function clearAdminJwt(): void {
+  try {
+    localStorage.removeItem(adminJwtKey());
+  } catch {
+    /* ignore */
   }
 }
