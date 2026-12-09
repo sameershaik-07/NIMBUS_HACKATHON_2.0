@@ -5182,3 +5182,242 @@
     padding: 13px 16px;
   }
 }
+
+/* Host room surfaces follow the same paper, ink, violet, and rope-gold theme
+   as the home and admin screens. The tug stage remains the dark focal panel. */
+.admin-arena-page {
+  width: 100%;
+  max-width: 1440px;
+  padding: 20px var(--gutter) 56px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.admin-arena-page .page-header {
+  padding-bottom: 18px;
+  border-color: var(--line);
+}
+
+.admin-arena-page .brand,
+.admin-arena-page .brand-word { color: var(--ink); }
+.admin-arena-page .nav-login { color: var(--ink-soft); }
+.admin-arena-page .nav-login:hover { color: var(--purple-deep); }
+.admin-arena-page .code-chip {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--purple-deep);
+}
+.admin-arena-page .page-mode { color: var(--ink-muted); }
+.admin-arena-page .notice-error {
+  border-color: var(--red);
+  background: var(--red-wash);
+  color: var(--red-deep);
+}
+
+.arena-head {
+  align-items: center;
+  margin: 24px auto 18px;
+  padding: clamp(18px, 2.4vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-card);
+}
+.arena-title h1 { color: var(--ink); font-size: clamp(38px, 5vw, 58px); }
+.arena-title h1 span { color: var(--purple); }
+.arena-title .eyebrow { color: var(--purple-deep); }
+.arena-meta { gap: 8px; color: var(--ink-muted); }
+.arena-meta > span:not(.status-pill) {
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
+  background: var(--paper);
+}
+.status-lobby { background: var(--gold-wash); color: #80520a; }
+.status-active { background: var(--green-wash); color: #216b4c; }
+.status-question_results { background: var(--purple-wash); color: var(--purple-deep); }
+.status-finished { background: var(--paper-sunk); color: var(--ink-soft); }
+
+.arena-head-actions .btn { border-color: var(--line-strong); box-shadow: none; }
+.arena-head-actions .btn-secondary {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+.arena-head-actions .btn-secondary:hover:not(:disabled) {
+  border-color: var(--purple);
+  background: var(--purple-wash);
+  color: var(--purple-deep);
+}
+.arena-layout { grid-template-columns: minmax(0, 1.72fr) minmax(300px, 0.78fr); gap: 18px; }
+.arena-rail { gap: 14px; }
+
+.arena-rail-card {
+  --arena-line: var(--line);
+  --arena-ink: var(--ink);
+  --arena-muted: var(--ink-muted);
+  padding: 18px;
+  border-color: var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper-raised);
+  box-shadow: 0 2px 0 rgb(37 28 66 / 6%), 0 12px 28px rgb(37 28 66 / 7%);
+  backdrop-filter: none;
+}
+.arena-rail-head h2,
+.arena-rail-status h2,
+.arena-rail-status dd,
+.board-title,
+.board-progress strong,
+.board-question strong { color: var(--ink); }
+.arena-rail-head span,
+.arena-rail-status dt,
+.arena-fallback-note,
+.board-progress span,
+.board-key,
+.board-qnum small,
+.board-time,
+.board-foot,
+.arena-tug-board li > span { color: var(--ink-muted) !important; }
+.arena-rail-status dd.is-urgent { color: var(--red-deep); }
+.mini-team-tag.is-a { background: var(--red-wash); color: var(--red-deep); }
+.mini-team-tag.is-b { background: var(--blue-wash); color: var(--blue-deep); }
+.lobby-panel { border-color: var(--line); box-shadow: var(--shadow-card); }
+
+.arena-tug-panel,
+.arena-quiz-panel,
+.control-dock,
+.arena-winner {
+  --arena-line: var(--line);
+  --arena-ink: var(--ink);
+  --arena-muted: var(--ink-muted);
+  border-color: var(--line);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-card);
+}
+.arena-tug-panel { overflow: hidden; }
+.tug-arena {
+  --arena: #1b1430;
+  --arena-raised: #261c43;
+  --arena-line: rgb(255 250 240 / 16%);
+  --arena-ink: #fffaf0;
+  --arena-muted: #b8adcc;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgb(240 178 58 / 10%) 0, transparent 56%),
+    repeating-linear-gradient(90deg, transparent 0 58px, rgb(255 250 240 / 4%) 58px 59px),
+    var(--arena);
+}
+.tug-admin-stats { border-color: var(--line); }
+.team-score { border-color: var(--line); background: var(--paper); }
+.team-score > img { border-color: var(--line-strong); }
+.team-score > div span,
+.team-score small,
+.tug-vs,
+.arena-progress-row { color: var(--ink-muted); }
+.team-score > div strong,
+.arena-progress-row b { color: var(--ink); }
+
+.arena-quiz-panel { border-radius: var(--r-lg); background: var(--paper-raised); }
+.arena-quiz-head h2 { color: var(--ink); }
+.arena-quiz-head .eyebrow { color: var(--purple-deep); }
+.arena-clock { color: var(--purple-deep); }
+.arena-clock span,
+.arena-answered-bar { color: var(--ink-muted); }
+.arena-clock.is-urgent { color: var(--red-deep); }
+.arena-key-option { border-color: var(--line); background: var(--paper); color: var(--ink-soft); }
+.arena-key-option b { border-color: var(--line-strong); color: var(--ink); }
+.arena-key-option.is-correct { border-color: var(--green); background: var(--green-wash); color: #216b4c; }
+.arena-answer-key small { color: var(--ink-muted); }
+.arena-answered-bar b { color: var(--ink); }
+.arena-answered-track { background: var(--paper-sunk); }
+.arena-answered-track i { background: var(--gold); }
+.arena-results-note { color: var(--purple-deep); }
+
+.arena-winner { border-color: var(--gold); background: var(--gold-wash); }
+.winner-crown { color: #80520a; }
+.arena-winner-copy h2 { color: var(--ink); }
+.arena-winner-copy p { color: var(--ink-soft); }
+.control-dock { align-items: center; border-radius: var(--r-md); }
+.control-dock-kicker { color: var(--purple-deep); }
+.control-dock-copy strong { color: var(--ink); }
+.control-dock-actions .btn { border-color: var(--purple); box-shadow: none; }
+.control-dock-actions .btn-secondary {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+.control-dock-actions .btn-secondary:hover:not(:disabled) {
+  border-color: var(--purple);
+  background: var(--purple-wash);
+  color: var(--purple-deep);
+}
+.control-dock-actions .btn:disabled { border-color: var(--line); }
+.control-done,
+.arena-footer-note { color: var(--ink-muted); }
+
+.board-head .eyebrow { color: var(--purple-deep); }
+.board-question { border-color: var(--line); background: var(--paper); }
+.board-qnum,
+.board-key b,
+.board-list li.is-podium .board-rank { color: var(--purple-deep); }
+.board-list li,
+.arena-tug-board li { border-color: var(--line); color: var(--ink); }
+.board-score,
+.arena-tug-board li > em { color: var(--purple-deep); }
+.board-foot { border-color: var(--line); }
+
+.golden-draw { border-color: var(--gold); background: var(--gold-wash); }
+.golden-copy .eyebrow,
+.golden-copy h2,
+.golden-copy p { color: var(--ink); }
+.golden-stage {
+  --arena: #1b1430;
+  --arena-line: rgb(255 250 240 / 16%);
+  --arena-ink: #fffaf0;
+  border-color: var(--line-strong);
+  background: #251c42;
+}
+.admin-arena-loading {
+  border-color: var(--line);
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-card);
+}
+.admin-arena-loading h1 { color: var(--ink); }
+.admin-arena-loading p { color: var(--ink-muted); }
+
+@media (max-width: 960px) {
+  .arena-layout { grid-template-columns: 1fr; }
+  .arena-rail {
+    position: static;
+    grid-template-columns: minmax(0, 1.2fr) minmax(240px, 0.8fr);
+    align-items: start;
+  }
+}
+@media (max-width: 760px) {
+  .admin-arena-page { padding: 12px 14px 36px; }
+  .arena-head { padding: 18px; box-shadow: 0 2px 0 rgb(37 28 66 / 6%); }
+  .arena-layout { gap: 14px; }
+  .arena-rail { grid-template-columns: 1fr; }
+  .arena-rail-card { padding: 16px; }
+  .arena-quiz-panel,
+  .arena-winner,
+  .control-dock { box-shadow: 0 2px 0 rgb(37 28 66 / 6%); }
+}
+@media (max-width: 480px) {
+  .arena-head { gap: 14px; margin: 16px auto 14px; }
+  .arena-meta { gap: 6px; }
+  .arena-meta > span:not(.status-pill) { min-height: 28px; font-size: 11px; }
+  .arena-head-actions .btn { min-height: 46px; }
+  .arena-quiz-head { flex-direction: column; }
+  .arena-clock { align-self: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-arena-page *,
+  .admin-arena-page *::before,
+  .admin-arena-page *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
