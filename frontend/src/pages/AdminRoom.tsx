@@ -12,7 +12,7 @@ import { ControlsBar } from "../components/admin/ControlsBar";
 import { TugArena } from "../components/admin/TugArena";
 import { GoldenDraw } from "../components/admin/GoldenDraw";
 import { api, loadAdminJwt } from "../lib/api";
-import { isJwtExpired } from "../lib/auth";
+import { getValidAdminJwt } from "../lib/auth";
 import { sfx } from "../lib/sounds";
 import { haptics } from "../lib/haptics";
 import { isMockMode, useAdminSnapshot } from "../lib/useAdminSnapshot";
@@ -25,7 +25,7 @@ export function AdminRoom() {
   const code = roomCode.toUpperCase();
   const nav = useNavigate();
   const mock = isMockMode();
-  const jwt = mock ? "MOCK-ADMIN" : (loadAdminJwt() ?? "");
+  const [jwt, setJwt] = useState(() => mock ? "MOCK-ADMIN" : (loadAdminJwt() ?? ""));
   const { snap, err, refresh } = useAdminSnapshot(code);
   const [busy, setBusy] = useState("");
   const [actErr, setActErr] = useState("");
@@ -35,8 +35,27 @@ export function AdminRoom() {
 
   useEffect(() => {
     if (mock) return;
-    const token = loadAdminJwt();
-    if (!token || isJwtExpired(token)) nav("/admin", { replace: true });
+    let active = true;
+    const refresh = async () => {
+      const token = await getValidAdminJwt();
+      if (!active) return;
+      if (!token) nav("/admin", { replace: true });
+      else setJwt(token);
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [mock, nav]);
+
+  useEffect(() => {
+    if (mock) return;
+    const onSessionChange = (event: Event) => {
+      const token = (event as CustomEvent<string | null>).detail;
+      if (!token) nav("/admin", { replace: true });
+      else setJwt(token);
+    };
+    window.addEventListener("nimbus:admin-session", onSessionChange);
+    return () => window.removeEventListener("nimbus:admin-session", onSessionChange);
   }, [mock, nav]);
 
   useEffect(() => {
