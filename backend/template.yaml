@@ -163,6 +163,10 @@ Resources:
       CorsConfiguration:
         AllowOrigins:
           - !Ref FrontendBaseUrl
+          # Local development (Vite). Production still restricts to the
+          # CloudFront URL above; the dev server can also use its /api proxy.
+          - http://localhost:5173
+          - http://127.0.0.1:5173
         AllowMethods: [GET, POST, OPTIONS]
         AllowHeaders: [content-type, authorization]
         MaxAge: 300
@@ -228,6 +232,26 @@ Resources:
             - Effect: Allow
               Action: appsync:EventPublish
               Resource: !Sub arn:aws:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventApi.ApiId}/*
+
+  RoomInfoFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/roomInfo.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/room-info
+      Events:
+        Get:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /rooms/{id}
+            Method: GET
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem]
+              Resource: !GetAtt ArenaTable.Arn
 
   GetStateFn:
     Type: AWS::Serverless::Function
@@ -788,3 +812,7 @@ Outputs:
     Value: !Ref SiteBucket
   SiteCDN:
     Value: !GetAtt SiteCDN.DomainName
+  SiteUrl:
+    Value: !Sub https://${SiteCDN.DomainName}
+  SiteDistributionId:
+    Value: !Ref SiteCDN
