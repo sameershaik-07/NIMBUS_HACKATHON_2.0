@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -17,7 +17,16 @@ import { DemoRecovery } from "../components/site/DemoRecovery";
 import { Character, TEAMS } from "../components/art/Characters";
 import { QuestionBankSchema, type GameType, type OptionKey } from "../../../shared/types";
 import { ApiError, api, clearAdminJwt, loadAdminJwt, saveAdminJwt } from "../lib/api";
-import { adminNameFromJwt, cognitoLogin, isJwtExpired } from "../lib/auth";
+import {
+  adminNameFromJwt,
+  cognitoLogin,
+  completeNewPassword,
+  confirmPasswordReset,
+  getValidAdminJwt,
+  requestPasswordReset,
+  saveAdminSession,
+  signOutAdmin,
+} from "../lib/auth";
 import { isCognitoConfigured } from "../lib/config";
 import { sfx } from "../lib/sounds";
 import { isMockMode, mockApi } from "../lib/mock";
@@ -144,14 +153,16 @@ export function Admin() {
     const token = loadAdminJwt();
     if (!token) return null;
     if (token === "MOCK-ADMIN") return isMockMode() ? token : null;
-    if (isJwtExpired(token)) {
-      clearAdminJwt();
-      return null;
-    }
     return token;
   });
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [confirmPass, setConfirmPass] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "new-password" | "reset-request" | "reset-confirm">("login");
+  const [challengeSession, setChallengeSession] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const [gameType, setGameType] = useState<GameType>("LIVE_QUIZ");
   const [timeLimit, setTimeLimit] = useState(60);
   const [points, setPoints] = useState(10);
@@ -163,6 +174,34 @@ export function Admin() {
   const fileInput = useRef<HTMLInputElement>(null);
   const mock = isMockMode();
 
+  useEffect(() => {
+    if (mock || jwt === "MOCK-ADMIN") return;
+    let active = true;
+    const refresh = async () => {
+      const token = await getValidAdminJwt();
+      if (!active) return;
+      if (token) setJwt(token);
+      else if (jwt) {
+        clearAdminJwt();
+        setJwt(null);
+        setAuthNotice("Your host session ended. Sign in again to continue.");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [jwt, mock]);
+
+  useEffect(() => {
+    const onSessionChange = (event: Event) => {
+      if (mock) return;
+      const token = (event as CustomEvent<string | null>).detail;
+      setJwt(token);
+    };
+    window.addEventListener("nimbus:admin-session", onSessionChange);
+    return () => window.removeEventListener("nimbus:admin-session", onSessionChange);
+  }, [mock]);
+
   function signInToken(token: string): void {
     saveAdminJwt(token);
     setJwt(token);
@@ -172,11 +211,79 @@ export function Admin() {
     setErr("");
     setBusy("login");
     try {
-      const token = await cognitoLogin(user, pass);
-      signInToken(token);
+      const result = await cognitoLogin(user, pass);
+      if (result.kind === "new-password-required") {
+        setChallengeSession(result.challengeSession);
+        setAuthMode("new-password");
+        setAuthNotice("Your temporary password was accepted. Set a new password to finish signing in.");
+        return;
+      }
+      saveAdminSession(result.session);
+      setJwt(result.session.idToken);
+      setAuthNotice("");
       sfx.tap();
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Sign-in failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function setFirstPassword(): Promise<void> {
+    if (newPass !== confirmPass) {
+      setErr("The new passwords do not match.");
+      return;
+    }
+    setErr("");
+    setBusy("new-password");
+    try {
+      const session = await completeNewPassword(user, newPass, challengeSession);
+      saveAdminSession(session);
+      setJwt(session.idToken);
+      setPass("");
+      setNewPass("");
+      setConfirmPass("");
+      setChallengeSession("");
+      setAuthNotice("");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Couldn't update the password.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function sendResetCode(): Promise<void> {
+    setErr("");
+    setAuthNotice("");
+    setBusy("reset-request");
+    try {
+      await requestPasswordReset(user);
+      setAuthMode("reset-confirm");
+      setAuthNotice("If the account can be recovered, Cognito sent a code to its verified email address.");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Couldn't request a password reset.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function resetPassword(): Promise<void> {
+    if (newPass !== confirmPass) {
+      setErr("The new passwords do not match.");
+      return;
+    }
+    setErr("");
+    setBusy("reset-confirm");
+    try {
+      await confirmPasswordReset(user, resetCode, newPass);
+      setAuthMode("login");
+      setPass("");
+      setNewPass("");
+      setConfirmPass("");
+      setResetCode("");
+      setAuthNotice("Password updated. Sign in with your new password.");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Couldn't reset the password.");
     } finally {
       setBusy("");
     }
@@ -189,7 +296,7 @@ export function Admin() {
   }
 
   function logout(): void {
-    clearAdminJwt();
+    void signOutAdmin();
     setJwt(null);
     setErr("");
     nav("/");
@@ -316,12 +423,16 @@ export function Admin() {
             </div>
             {canLogin ? (
               <form
+                key={authMode}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void login();
+                  if (authMode === "login") void login();
+                  else if (authMode === "new-password") void setFirstPassword();
+                  else if (authMode === "reset-request") void sendResetCode();
+                  else void resetPassword();
                 }}
               >
-                <div className="field">
+                {authMode !== "new-password" && <div className="field">
                   <label htmlFor="admin-user">Username</label>
                   <input
                     id="admin-user"
@@ -330,9 +441,10 @@ export function Admin() {
                     autoComplete="username"
                     placeholder="host"
                     required
+                    disabled={authMode === "reset-confirm"}
                   />
-                </div>
-                <div className="field">
+                </div>}
+                {authMode === "login" && <div className="field">
                   <label htmlFor="admin-pass">Password</label>
                   <input
                     id="admin-pass"
@@ -343,11 +455,30 @@ export function Admin() {
                     placeholder="••••••••"
                     required
                   />
-                </div>
+                </div>}
+                {authMode === "reset-confirm" && <div className="field">
+                  <label htmlFor="reset-code">Email verification code</label>
+                  <input id="reset-code" value={resetCode} onChange={(event) => setResetCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
+                </div>}
+                {(authMode === "new-password" || authMode === "reset-confirm") && <>
+                  <div className="field">
+                    <label htmlFor="new-pass">New password</label>
+                    <input id="new-pass" type="password" value={newPass} onChange={(event) => setNewPass(event.target.value)} autoComplete="new-password" minLength={8} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="confirm-pass">Confirm new password</label>
+                    <input id="confirm-pass" type="password" value={confirmPass} onChange={(event) => setConfirmPass(event.target.value)} autoComplete="new-password" minLength={8} required />
+                  </div>
+                </>}
                 <button className="btn btn-block btn-lg" type="submit" disabled={!!busy}>
-                  {busy === "login" ? "Signing in…" : "Sign in"}
-                  {busy !== "login" && <ArrowRight size={18} aria-hidden="true" />}
+                  {busy === "login" ? "Signing in…" : busy === "new-password" ? "Updating password…" : busy === "reset-request" ? "Sending code…" : busy === "reset-confirm" ? "Updating password…" : authMode === "login" ? "Sign in" : authMode === "reset-request" ? "Send reset code" : authMode === "reset-confirm" ? "Reset password" : "Set password"}
+                  {!busy && <ArrowRight size={18} aria-hidden="true" />}
                 </button>
+                {authMode === "login" && <button className="auth-text-button" type="button" disabled={!!busy} onClick={() => { setAuthMode("reset-request"); setErr(""); setAuthNotice(""); }}>Forgot password?</button>}
+                {authMode === "reset-request" && <button className="auth-text-button" type="button" disabled={!!busy} onClick={() => { setAuthMode("login"); setErr(""); }}>Back to sign in</button>}
+                {authMode === "reset-confirm" && <button className="auth-text-button" type="button" disabled={!!busy} onClick={() => { setAuthMode("reset-request"); setResetCode(""); setErr(""); }}>Request another code</button>}
+                {authMode === "new-password" && <button className="auth-text-button" type="button" disabled={!!busy} onClick={() => { setAuthMode("login"); setChallengeSession(""); setNewPass(""); setConfirmPass(""); setErr(""); }}>Back to sign in</button>}
+                {authNotice && <p className="auth-notice" role="status">{authNotice}</p>}
                 {err && <p className="form-error" role="alert">{err}</p>}
                 {err && <DemoRecovery message={err} />}
               </form>

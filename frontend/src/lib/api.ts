@@ -9,6 +9,12 @@ import type {
   SubmitResponse,
 } from "../../../shared/types";
 import { HTTP_BASE } from "./config";
+import {
+  clearAdminSession,
+  currentAdminJwt,
+  getValidAdminJwt,
+  refreshAdminSession,
+} from "./auth";
 
 function tokenKey(gameId: string): string {
   return `nimbus.${gameId}.token`;
@@ -58,17 +64,30 @@ async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 12_000);
   try {
-    const res = await fetch(`${HTTP_BASE}${path}`, {
+    const storedAdminJwt = currentAdminJwt();
+    const isAdminCall = !!opts.auth && opts.auth !== "MOCK-ADMIN" && !!storedAdminJwt &&
+      (opts.auth.startsWith("Bearer ") ? opts.auth.slice(7) : opts.auth) === storedAdminJwt;
+    let auth = opts.auth;
+    if (isAdminCall) auth = (await getValidAdminJwt()) ?? auth;
+    const request = (token?: string) => fetch(`${HTTP_BASE}${path}`, {
       method: opts.method ?? "GET",
       signal: controller.signal,
       headers: {
         ...(opts.body !== undefined ? { "content-type": "application/json" } : {}),
-        ...(opts.auth
-          ? { authorization: opts.auth.startsWith("Bearer ") ? opts.auth : `Bearer ${opts.auth}` }
+        ...(token
+          ? { authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` }
           : {}),
       },
       ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     });
+    let res = await request(auth);
+    if (res.status === 401 && isAdminCall) {
+      const renewed = await refreshAdminSession(true);
+      if (renewed) {
+        auth = renewed.idToken;
+        res = await request(auth);
+      }
+    }
     const raw = await res.text();
     let body: unknown = {};
     if (raw) {
@@ -193,7 +212,8 @@ export function adminJwtKey(): string {
 
 export function saveAdminJwt(jwt: string): void {
   try {
-    localStorage.setItem(adminJwtKey(), jwt);
+    sessionStorage.setItem(adminJwtKey(), jwt);
+    localStorage.removeItem(adminJwtKey());
   } catch {
     /* ignore */
   }
@@ -201,7 +221,8 @@ export function saveAdminJwt(jwt: string): void {
 
 export function loadAdminJwt(): string | null {
   try {
-    return localStorage.getItem(adminJwtKey());
+    localStorage.removeItem(adminJwtKey());
+    return currentAdminJwt() ?? sessionStorage.getItem(adminJwtKey());
   } catch {
     return null;
   }
@@ -209,6 +230,8 @@ export function loadAdminJwt(): string | null {
 
 export function clearAdminJwt(): void {
   try {
+    clearAdminSession();
+    sessionStorage.removeItem(adminJwtKey());
     localStorage.removeItem(adminJwtKey());
   } catch {
     /* ignore */

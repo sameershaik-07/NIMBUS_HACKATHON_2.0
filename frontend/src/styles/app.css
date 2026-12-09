@@ -2273,6 +2273,31 @@
   text-align: center;
 }
 
+.auth-text-button {
+  display: block;
+  margin: 12px auto 0;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--purple);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.auth-text-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.auth-notice {
+  margin: 12px 0 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .admin-account {
   display: flex;
   align-items: center;
