@@ -70,6 +70,12 @@ python3 ../scripts/verify_no_leak.py
 sam validate --lint
 ```
 
+For a backend deployment, compile TypeScript before SAM packages `dist/`:
+
+```bash
+npm run build && sam build && sam deploy
+```
+
 ## Cost (model — re-verify before demo)
 
 | Service | Basis | /event-month |
@@ -92,7 +98,8 @@ sam validate --lint
 | GET | `/games/{id}` | Cognito JWT | Admin snapshot (answer key) |
 | POST | `/games/{id}/start` | Cognito JWT | Start game + schedule lock |
 | POST | `/games/{id}/next` | Cognito JWT | Advance question |
-| POST | `/games/{id}/lock` | public + conditional guard | Lock/reveal (idempotent) |
+| POST | `/games/{id}/lock` | Cognito JWT (owner) | Lock/reveal early (idempotent) |
+| POST | `/games/{id}/lock-public` | public + conditional guard | Deadline/all-answered lock fallback |
 | POST | `/games/{id}/submit` | player token | Submit answer |
 | POST | `/games/{id}/finish` | Cognito JWT | Finish + final leaderboard |
 

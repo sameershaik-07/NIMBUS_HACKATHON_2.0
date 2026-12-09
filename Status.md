@@ -4,7 +4,7 @@
 > If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
 > Frontend work is **paused** — do not start `frontend/src/` implementation.
 
-**Region:** ap-south-1 · **Last updated:** 2026-12-08 · **Phase:** backend LIVE + frontend built & deployed to CDN (unpushed — zip for Chaitanya); API-key value copy pending
+**Region:** ap-south-1 · **Last updated:** 2026-12-09 · **Phase:** backend hardening is complete locally; the second-pass fixes below are **not deployed yet** because AWS credentials were removed after the exposed key was deactivated. Frontend work remains paused; AppSync client-key wiring is unverified.
 
 ## Phase checklist
 
@@ -13,9 +13,9 @@
 | 0 — Contract + skeleton | `shared/types.ts`, repo layout, docs | ✅ done |
 | 1 — Backend engine | 10 Lambdas + libs + `template.yaml` | ✅ done |
 | 2 — Backend support | samconfig, tests, CI, env example | ✅ done |
-| 3 — AWS deploy | `sam build/deploy`, admin user, smoke test | ✅ LIVE 2026-12-08 — stack `nimbus-arena-dev` CREATE_COMPLETE, pass-2 CORS on SiteCDN, `arena-admin` user + play subscribe key created, both smokes PASS |
-| 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | 🟡 script ready (ramp 100,300,500 + retry + p50/p95); 10-concurrent joins 10/10 live; full 500-run pending (needs admin Start orchestration) |
-| 5 — Frontend | Doomsday Toy Arena SPA (video hero, fighter picker, phone arena, admin tabs, bank upload, collection, SFX/haptics) | ✅ built + verified headless (mock flows, 0 JS errors); in review (PR #46) — deploy to CDN after merge |
+| 3 — AWS deploy | SAM, backend services, smoke tests | ✅ LIVE 2026-12-09 — stack `nimbus-arena-dev` UPDATE_COMPLETE (64 resources); all ten handler paths and scheduler lock exercised in controlled flows |
+| 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | 🟡 Smoke samples recorded; 500-player run and publish-to-receive measurements pending. Submit p95 target is not met. |
+| 5 — Frontend | Client flows and AppSync subscription | ⏸ Paused by owner. Do not inspect or change `frontend/src/`; key wiring and countdown `/lock-public` call remain unverified. |
 
 ## Fixes applied during backend completion
 
@@ -55,6 +55,46 @@
 | 27 | 🟡 scale | `getState.ts` | Tug bank fetch chunks `BatchGet` at 100 keys (200-question banks work) |
 | 28 | 📝 docs | PRD/SRS/AWS_ACCESS | Rope formula, API-key-via-CLI, `NotificationEmail`, integration-test honesty, §14 duplication, answer key on admin |
 
+## Backend/AWS audit (2026-12-08, local review + read-only live account review)
+
+| # | Severity | File(s) | Change / finding |
+|---|---|---|---|
+| 29 | 🔴 security | `lock.ts`, `shared/types.ts`, `backend/AGENTS.md`, SRS | Public callers can lock only after deadline/all-answered; room owner can force early lock; DynamoDB repeats the guard |
+| 30 | 🔴 logic | `join.ts`, `identity.ts`, `start.ts`, `getState.ts` | Join transaction now requires `LOBBY`; secure Tug shuffle moves to join, removing the Start-time player-write race and up to 500 writes |
+| 31 | 🟠 reliability | `createGame.ts`, `store.ts`, `getState.ts`, `start.ts` | Retry unprocessed batch requests; reject incomplete banks instead of returning partial success |
+| 32 | 🟠 scale/logic | `shared/types.ts`, `lock.ts`, `adminGet.ts`, `getState.ts`, `finishGame.ts` | Derive quiz timeout time instead of 500 writes; serialize finish before reading final scores; expose effective final quiz time |
+| 33 | 🟠 correctness | `store.ts`, handlers, `finishGame.ts` | Strong reads for identity/final score paths; enforce 24-hour expiry before TTL background deletion; keep final play result to one event per sequence |
+| 34 | 🟡 observability | `backend/template.yaml` | Added structured API access logs, seven-day retention, throttles, and six CloudWatch alarms; updated legacy Lambda and AppSync log retention |
+| 35 | 🟠 test tooling | `scripts/load_test.py`, `docs/SRS.md` | Ramp joins cumulatively before Start, then measures one answer burst; no longer answers each wave and invalidates later joins |
+| 36 | 📝 security/docs | `docs/AWS_ACCESS.md`, `docs/BACKEND_AUDIT.md`, PRD/SRS | Remove long-lived-key-in-chat instructions; document static findings, live-review boundary, timer limitations, and open SLO gaps |
+| 37 | 🟡 contract gate | `scripts/verify_no_leak.py` | Allow derived `ropeOffset` in `GAME_OVER` while still rejecting admin-only team scores |
+| 38 | 🟠 reliability | `backend/src/lib/scheduler.ts`, `template.yaml` | One-time schedules self-delete, retry to an encrypted DLQ; five overdue schedules were removed after confirming none matched an active question |
+| 39 | 🟠 latency | `backend/src/lib/earlyLock.ts`, `submit.ts`, `template.yaml` | Final answer queues idempotent scheduler-lock work asynchronously so lock/leaderboard publishes do not hold up the answer acknowledgement |
+| 40 | 🟠 correctness | `backend/src/handlers/submit.ts` | Accepted answer replays return `duplicate:true` even after the question has locked |
+| 41 | 🔴 deploy | `backend/package.json`, root/backend `AGENTS.md`, README | Build TypeScript before `sam build`; fixed the stale `dist/` deployment path that otherwise packages older handlers |
+| 42 | 🔴 security | backend/shared package manifests and lockfiles | Upgraded Zod to 4.6.7 and Vitest to 5.1.2; backend `npm audit` now reports zero vulnerabilities |
+| 43 | 🟠 scale | `backend/src/handlers/join.ts`, `scripts/load_test.py` | 100-player ramp exposed hot-META join conflicts; raised bounded retry to eight with exponential jitter and made the load script report failure status counts |
+| 44 | 🟠 correctness/scale | `backend/src/handlers/submit.ts`, `scripts/load_test.py` | Ten-player answer burst exposed a canceled transaction being reported as `accepted:false`; submit now retries transient conflicts and the load test exits nonzero if any answers fail |
+| 45 | 🟠 scale/SLO | `docs/SRS.md`, `docs/BACKEND_AUDIT.md` | 10-player test accepted all answers but submit p95 was 1,655 ms; 100-player ramp reached 72 joins before the regional Lambda concurrency limit of 10 caused HTTP 503s. Quota request to 1,000 remains open with AWS |
+| 46 | 🔴 security | `.env`, `docs/BACKEND_AUDIT.md` | Reviewed CloudTrail activity for the exposed admin key, deactivated it, and removed its entries from root `.env`; no replacement key was created |
+
+## Follow-up audit (2026-12-09, second pass)
+
+| # | Severity | File(s) | Fix |
+|---|---|---|---|
+| 47 | 🔴 security | `backend/src/handlers/getState.ts` | Tug `/state` bank maps `Q#` rows to `{qId,text,options}`; the previous passthrough exposed `correctOption` and TTL to every player |
+| 48 | 🔴 security | `backend/src/lib/events.ts` | Publish-skip logging records only channel + event type; payloads that can contain the post-lock key are never printed |
+| 49 | 🔴 deploy | `backend/template.yaml` (JoinFn, SubmitFn) | Added `dynamodb:TransactWriteItems`; the least-privilege rewrite omitted it, so the next deploy would have failed every join and submit with AccessDenied |
+| 50 | 🔴 logic | `submit.ts`, `lib/tugProgress.ts`, `start.ts`, `store.ts` | Tug finish race repaired with a consistent player re-read and conditional P# close + META increment; the scoring transaction no longer latches `finished`/`playersFinished` from a stale pre-read (one player can no longer count as two finishers); first-answer time now starts at room start, not join |
+| 51 | 🟠 correctness | `backend/src/handlers/submit.ts` | Question lookup uses `ConsistentRead`; a just-created room can no longer reject a valid answer as "question not found" |
+| 52 | 🔴 contract/security | `template.yaml`, `lock.ts`, `schedulerLock.ts`, SRS | `/lock` is now Cognito-owner-only and `/lock-public` carries the deadline/all-answered fallback; the answer key is read before the state change, and a 5xx now throws so EventBridge retries |
+| 53 | 🟠 contract | `shared/types.ts` | `JoinRequestSchema` trims and uppercases room codes before length/alphabet checks (lowercase join links no longer 400) |
+| 54 | 🟡 test tooling | `scripts/verify_no_leak.py`, handler tests | Gate ignores comments/test fixtures; new tests cover the `/state` leak, lock ordering, scheduler retry, and room-code normalization |
+| 55 | 🟠 reliability | `backend/src/handlers/lock.ts` | An owner retry that finds the lock already committed republishes `QUESTION_LOCKED` + `LEADERBOARD_UPDATE` at a fresh `seq`; a same-seq replay would be dropped by clients already holding that snapshot. Public retries cannot trigger it, so the broadcast cannot be amplified anonymously |
+| 56 | 🟠 reliability | `backend/src/handlers/schedulerLock.ts` | A scheduler retry that finds `QUESTION_RESULTS` now re-enters the lock handler with the owner identity, recovering a reveal lost to a post-commit Lambda crash |
+
+**Live review:** deployed the explicitly authorized backend/IAM/observability changes and ran controlled API/Lambda/Scheduler flows in `ap-south-1`. The stack is `UPDATE_COMPLETE` with 64 resources and six alarms currently `OK`; findings and remaining limits are in [docs/BACKEND_AUDIT.md](docs/BACKEND_AUDIT.md). The exposed root `.env` administrator key is inactive and its entries have been removed; no replacement long-lived key was created.
+
 ## GitHub contribution history
 
 - Protected `main`; rebase-and-merge only; linear history; 1 approval required (review requested on every PR; owner admin bypass used when the teammate was unavailable).
@@ -65,6 +105,9 @@
 
 | Date | Check | Result |
 |---|---|---|
+| 2026-12-09 | Frontend: every-button audit + PDF alignment (Discord-style rebuild follow-up) | Root cause of dead buttons = unreachable backend + undiscoverable `?mock=1`; added persistent one-click Demo mode (`nimbus.demo.v1`, LIVE/DEMO chip, offline banner, per-error recovery buttons). Rope removed from player phones per PDF/nimbus-rules (FR-105 + SRS synced). Fixed 2 real bugs: WinnerOverlay trapped Golden Draw button (now dismissible) and admin rope stuck at 0 on remount (snapshot backfill). Full UI-only sweep green: demo toggle, admin login/create/bank/upload/validate/presets, tug+quiz start/lock/next/finish, join, answers, shelf, golden draw; typecheck + build clean, `verify_no_leak.py` PASS, 0 console errors |
+| 2026-12-08 | Local backend/AWS-template audit changes | backend typecheck/build clean; frontend typecheck clean (no frontend files changed); `npm test` 12/12; `verify_logic.py` PASS; `verify_no_leak.py` PASS; `sam validate --lint` + `sam build` pass; load-test script compiles and `--help` exits 0 |
+| 2026-12-08 | Live AWS read-only audit | stack `UPDATE_COMPLETE` (44 resources); all 10 Lambdas active; AppSync auth matches publish-only IAM and subscribe rules; API Gateway had 6 5xx and max populated hourly p95 2,122.9 ms; one historical Start DynamoDB validation error (unused expression-name alias) in the same hour; five past one-shot schedules persist; access logs and alarms absent; no AWS mutations or endpoint invocations |
 | 2026-12-08 | `test/load-ramp-smoke`: load ramp + join retry + smoke script | `py_compile` clean, `--help` exits 0 on both |
 | 2026-12-08 | `feat/doomsday-arena`: video hero, fighters, 3D voxel crews, phone arena, tabs, bank upload, collection, SFX | typecheck + build clean, 3D chunk split intact, 390px + mock arena verified, 0 JS errors |
 | 2026-12-08 | `fix/rope-play-channel`: play ROPE_UPDATE mirror + gate + FR-105 docs | typecheck clean, 10/10 vitest, both Python gates PASS |
@@ -80,32 +123,26 @@
 | 2026-12-08 | Backend rope-mirror for phones (PR #42; deploy pending creds) | `PlayEvent.ROPE_UPDATE` (scores only, no answers); `submit.ts` + `finishGame.ts` mirror rope to play channel; `verify_no_leak.py` gate updated; typecheck + 10/10 vitest + both Python gates PASS; needs `sam build && sam deploy` + live smoke |
 | 2026-12-07 | Provisioning probes (S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito) | ALL DENIED by org SCP — deploy blocked, $0 spent |
 | 2026-12-08 | Full file audit + hardening (28 fixes: PassRole, A# TTL, rope normalization, FR-105, pagination, doc sync) | typecheck clean, 10/10 vitest, both Python gates PASS, `sam validate --lint` valid |
+| 2026-12-09 | AWS/backend audit and deployment | stack UPDATE_COMPLETE (64 resources); all ten handlers exercised; scheduler auto-delete/retry/DLQ verified; five overdue schedules deleted; old Lambda/AppSync log groups set to seven days; six alarms and API access logs active |
+| 2026-12-09 | Backend performance/security hardening | asynchronous all-answered lock; parallel Start/Next effects; duplicate replay after lock; Zod 4.6.7; Vitest 5.1.2; `npm audit` zero findings |
+| 2026-12-09 | Verification | build/typecheck; 12/12 unit tests; `npm audit`; logic/no-leak gates; SAM validate/build; controlled Cognito/API/DynamoDB/AppSync/Scheduler flow pass |
+| 2026-12-09 | Latency sample | warm submit 869 ms client-side; one API integration 403 ms; eight warm state reads p50 468 ms / p95 787 ms; cold submit 1.956 s. Diagnostic only; submit SLO is unmet and 500-player run is pending |
+| 2026-12-09 | Frontend Discord-style rebuild (owner lifted pause) | `DESIGN.md` via getdesign; Discord art/Lottie in `frontend/public/discord/`; new `tokens.css`/`arcade.css`, `SiteNav` hover mega-menus, Lottie hero, marquee/game/steps/stats/CTA/footer; re-themed Join/Play/Admin(+Room); deleted dead `doomsday.css`; favicon added; typecheck+build clean; `verify_no_leak.py` PASS; desktop nav-open + 390px join/play/admin-room screenshots, mock quiz answer flow (Correct +532), 0 console errors |
+| 2026-12-09 | Concurrency check | 10 players / 8 workers: 10/10 joined and answered, submit p50 1,319 ms / p95 1,655 ms. 100 players / 25 workers: 72 joined; remaining requests received 503 at Lambda concurrency limit 10. Quota request for 1,000 is `CASE_OPENED` |
+| 2026-12-09 | Credential response | CloudTrail showed 655 events on 2026-12-08 from Boto3/AWS CLI user-agent families, with no authentication failures; failed calls were discovery/validation and already-absent schedule deletes. Exposed key deactivated and `.env` entries removed |
+| 2026-12-09 | Second-pass audit (local) | typecheck + build clean; 29/29 vitest; `verify_logic.py` + `verify_no_leak.py` PASS; `sam validate --lint` + `sam build` pass. Live deploy/load re-run blocked: root `.env` is empty and the cached AWS key is inactive |
+| 2026-12-09 | Credential check | AWS CLI v2 installed/fixed on PATH; supplied access key rejected by STS global + regional, IAM, and S3 (`InvalidClientTokenId` / `InvalidAccessKeyId`). No live call can be authorized until a valid active key or SSO profile exists |
 | 2026-12-07 | OpenCode lean tooling final: 4 MCPs (aws-knowledge, aws-pricing, context7, playwright) + Superpowers + 4 skills. GitHub MCP dropped by owner decision → `gh` CLI instead (endpoint has no DCR; server env can't resolve `{env:}` headers). `opencode_console` is an internal built-in — not removable via config, cosmetic only. |
 | 2026-12-07 | Design-tooling batch: hallmark + hairline (create/adopt) + unslop skills in `.agents/skills/` (shared via git); Astryx CLI global; Node 22.12.0 → 22.23.5 LTS (machine-level, satisfies Astryx ≥22.13). No `frontend/src` or dependency changes (pause respected). |
 | 2026-12-07 | `21st` CLI installed globally; `21st login` handed to owner (browser callback can't complete from agent session) — run it in a terminal, then `21st whoami` to confirm; MCP wiring after auth. |
 | 2026-12-07 | Owner logged in (`21st whoami` OK); `21st-dev` MCP wired via token from `~/.config/21st/auth.json` → global config, `opencode mcp list` = connected. Secret never printed or committed. |
 
-## Blocked / needs owner
+## Open items
 
-1. **Redeploy backend for the phone rope-mirror (needs AWS creds).** `shared/types.ts`,
-   `submit.ts`, `finishGame.ts`, `verify_no_leak.py` changed and fully gated locally; run
-   `sam build && sam deploy` (stack `nimbus-arena-dev`) + live quiz+tug smoke when keys are
-   available. Until then, live phones show the arena only after refresh, not live rope.
-2. **API-key value for player subscribe (5 min, console only).** `create-api-key` on Event APIs
-   returns id/expiry but NOT the secret value (confirmed in boto3 docs) — copy it from
-   AppSync console → `nimbus-arena-dev-events` → API keys → `nimbus-play-subscribe` → show value,
-   then set `VITE_EVENT_API_KEY` and rebuild/re-sync frontend. Until then, live player realtime
-   degrades to snapshot polling (reconnect path); admin (Cognito) realtime works now.
-3. **Previous AWS account blocked by organization SCP (superseded).** Old credentials
-   (`nimbus-deployer`, account `<aws-account-id>`) passed `sts get-caller-identity` but an
-   explicit-deny SCP (`<org-scp-id>`, management account `<management-account-id>`) rejected every
-   provisioning call. Those creds are discarded. A new `AdministratorAccess` identity was verified
-   2026-12-08 with all read probes passing — use it for deploy. IDs stay redacted by policy.
-4. **Frontend Doomsday redesign — in review (PR #46).** `frontend/` (Vite + React 18 +
-   hand-rolled CSS tokens, no Tailwind) implements the video hero, fighter picker, phone-side
-   mini arena, quiz podium/countdown/score bug, admin tabs, CSV/JSON bank upload, collection
-   Shelf + blind-box pull + Golden Draw, synth SFX + haptics. Verified: `typecheck` + `build`
-   clean, player-import grep gate clean, 390 px screenshots clean, CDP-driven mock admin + join
-   flow (create → start → live canvas) with 0 JS errors.
-5. **Voice pack pending (owner recordings).** Synth SFX bed ships now; organizer voice lines
-   drop in later via the planned `voices.json` manifest with no code changes.
+**Blocking:** live AWS work is unavailable — root `.env` is empty, `~/.aws/credentials` `[default]` is inactive, and the access key supplied on 2026-12-09 was rejected by STS, IAM, and S3 as not existing (`InvalidClientTokenId` / `InvalidAccessKeyId`). Deploy and the 100-player run wait on a valid active key (or SSO profile) available locally, not pasted into chat.
+
+1. **Alarm delivery:** replace the example `NotificationEmail` with an owner-controlled alert recipient; CloudWatch alarms currently have no notification actions.
+2. **Load/SLO and quota:** AWS has not yet approved the concurrency increase from 10 to 1,000. After approval, deploy the second-pass fixes, rerun 100–500 player waves and measure publish-to-receive; current submit p95 target is not met.
+3. **Frontend integration:** when the owner lifts the pause, verify the AppSync subscribe key and countdown `/lock-public` call. Do not touch frontend files before then.
+4. **Event sequencing:** concurrent transactional submit/join writes can reuse a read-after-write `seq`; use a durable outbox/ordered publisher before claiming lossless delivery.
+5. **Security/recovery decisions:** Cognito MFA is off; DynamoDB PITR and S3 versioning are off. Game rows currently expire after 24 hours.

@@ -20,8 +20,8 @@ This runbook assumes the AWS stack is deployed. If deployment is still blocked, 
    demonstrate that `correctOption` is absent.
 5. **Answer.** Submit one answer quickly and one slowly; explain server-side speed scoring
    from `requestContext.timeEpoch`.
-6. **Lock/reveal.** Wait for the scheduler, or call `POST /games/{code}/lock` early. Show the
-   reveal on play and the answer key on admin only.
+6. **Lock/reveal.** Wait for the scheduler, or call `POST /games/{code}/lock` early with the admin token
+   (`/lock-public` is the deadline/all-answered fallback). Show the reveal on play and the answer key on admin only.
 7. **Finish.** `POST /games/{code}/finish` → final leaderboard; rope animation for Tug of War.
 
 ## Talking points
