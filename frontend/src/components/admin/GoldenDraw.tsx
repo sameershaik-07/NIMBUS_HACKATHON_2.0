@@ -1,44 +1,56 @@
 import { useState } from "react";
-import { FIGHTERS } from "../../game/characters";
+import { Sparkles } from "lucide-react";
+import { characterSrc, TEAMS } from "../art/Characters";
+import { drawGoldenSticker, STICKERS, stickerById, type Sticker } from "../../game/collection";
 
-/** Admin Golden Draw: picks the chase figure live at the finale. */
-export function GoldenDraw({ onDraw }: { onDraw: (fighterId: string) => void }) {
+/** Host-only finale flourish: reveal one rare mascot sticker. */
+export function GoldenDraw({ onDraw }: { onDraw: (stickerId: string) => void }) {
   const [drawing, setDrawing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
   function draw(): void {
     setDrawing(true);
     setResult(null);
-    const pool = FIGHTERS.flatMap((f) =>
-      f.rarity === "epic" ? [f.id, f.id, f.id] : f.rarity === "rare" ? [f.id, f.id] : [f.id],
-    );
     let ticks = 0;
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       ticks += 1;
-      setResult(pool[Math.floor(Math.random() * pool.length)]);
+      setResult(STICKERS[Math.floor(Math.random() * STICKERS.length)].id);
       if (ticks > 12) {
-        clearInterval(t);
-        const final = pool[Math.floor(Math.random() * pool.length)];
-        setResult(final);
+        clearInterval(timer);
+        const final = drawGoldenSticker();
+        setResult(final.id);
         setDrawing(false);
-        onDraw(final);
+        onDraw(final.id);
       }
     }, 90);
   }
 
-  const fighter = FIGHTERS.find((f) => f.id === result);
+  const sticker: Sticker | null = result ? stickerById(result) : null;
   return (
-    <div className="card" style={{ marginTop: 12 }}>
-      <h2>Golden Draw</h2>
-      <p>Pull the chase figure live — the reveal lands on every screen at once.</p>
-      <button className="btn" type="button" disabled={drawing} onClick={draw}>
-        {drawing ? "Drawing…" : "Draw the golden figure"}
+    <section className="golden-draw">
+      <div className="golden-copy">
+        <p className="eyebrow">Closing ceremony</p>
+        <h2>Golden mascot draw</h2>
+        <p>One rare mascot card for the room. Draw it live, or award it to the player who made the room laugh.</p>
+      </div>
+      <div className="golden-stage" aria-live="polite">
+        {sticker ? (
+          <>
+            <img src={characterSrc(sticker.team, sticker.pose)} alt="" className={drawing ? "is-shuffling" : ""} />
+            <span>
+              {drawing ? "Drawing…" : `${sticker.name} · ${sticker.title}`}
+              <small>{TEAMS[sticker.team].name}</small>
+            </span>
+          </>
+        ) : (
+          <span className="golden-placeholder">
+            <Sparkles size={20} aria-hidden="true" /> The album is watching
+          </span>
+        )}
+      </div>
+      <button className="btn btn-secondary" type="button" disabled={drawing} onClick={draw}>
+        {drawing ? "Drawing…" : "Draw a rare sticker"}
       </button>
-      {result && fighter && (
-        <p className="winner-golden" aria-live="polite">
-          {drawing ? "…" : "Drawn:"} <strong>{fighter.name}</strong> · {fighter.title}
-        </p>
-      )}
-    </div>
+    </section>
   );
 }
