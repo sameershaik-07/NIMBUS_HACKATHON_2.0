@@ -27,3 +27,7 @@ __pycache__/
 
 # Hackathon source material — not part of the product
 NIMBUS_BUILDATHON_Problem_Statement.docx.pdf
+
+# Local credentials and agent artifacts
+nimbus_cli_user_dev_accessKeys.csv
+.playwright-mcp/
