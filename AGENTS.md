@@ -17,12 +17,12 @@ If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md
 
 | Task | Command |
 |---|---|
-| Backend install/build | `cd backend && npm i && npm run build` |
+| Backend install/build | `cd shared && npm ci && cd ../backend && npm ci && npm run build` |
 | Backend typecheck | `cd backend && npm run typecheck` |
 | Backend tests | `cd backend && npm test` |
 | Math/logic check (no Node here) | `python3 scripts/verify_logic.py` |
 | No-leak gate | `python3 scripts/verify_no_leak.py` |
-| Deploy backend | `cd backend && sam build && sam deploy` |
+| Deploy backend | `cd backend && npm ci && npm run build && sam build && sam deploy` |
 | Frontend dev/build | `cd frontend && npm i && npm run dev` / `npm run build` |
 | Load test (needs deployed stack) | `python3 scripts/load_test.py --url $HTTP_API --room $CODE` |
 

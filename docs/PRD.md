@@ -74,7 +74,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-102 | On Start, every player receives the full bank in an independently shuffled (Fisher-Yates) order | 2 players × 10 questions → 20 scored submissions; orders differ (probabilistically) per player |
 | FR-103 | Simultaneous self-paced race; no waiting on teammates/opponents | Player B can finish while Player A is on Q2; both scores count |
 | FR-104 | Correct = +N points (default 10) to the player's team and a visible rope pull; wrong = 0 pts, no rope movement | Rope offset = `clamp((B−A) × 4 / pointsPerQuestion, −100, +100)` — 1 correct answer always pulls 4 units; clamps at ±100 |
-| FR-105 | Live rope renders on the admin projector **and** on player phones (same canvas, phones read-only); full leaderboard + answer key stay admin-only | Player event frames carry `ROPE_UPDATE` (scores + offset, no answers) and winner text only |
+| FR-105 | Live rope + winning animation render on the admin projector only (problem-statement rule); player phones show their team tag, personal score and answered progress, never the rope | Player event frames carry `ROPE_UPDATE` (scores + offset, no answers) for future use but the player UI does not render the rope; `GAME_OVER` carries winner text, never team scores |
 | FR-106 | Round ends when all players finish, or admin force-finishes, or safety timeout. Highest team score wins; ties broken by lower combined answer time | Forced tie in test → faster team declared winner; `GAME_OVER` broadcast on both channels |
 
 ### 5.3 Game 2 — Live Quiz
@@ -82,9 +82,9 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
 | FR-201 | Individual competition, no teams; 50–500+ concurrent players | Load test with 500 simulated players completes 10 questions with 0 lost events |
-| FR-202 | Admin-paced synchronized rounds: Start → broadcast Q with synced countdown (60/120 s configurable) → lock on all-answered or timeout → leaderboard → Next → final podium | Timer expiry locks even if the admin does nothing (EventBridge Scheduler + idempotent lock); admin Reveal/Skip never deadlocks |
+| FR-202 | Admin-paced synchronized rounds: Start → broadcast Q with synced countdown (10–600 s configurable) → lock on all-answered or timeout → leaderboard → Next → final podium | When all players answer, the scoring request returns its answer acknowledgement while an idempotent background lock publishes results. At countdown expiry the client requests lock and the server validates arrival time; EventBridge Scheduler is the fallback. Only the room owner can lock early. Scheduler-only locking can be delayed by up to 60 seconds. |
 | FR-203 | Speed scoring: wrong/timeout = 0; correct = `500 + max(0, round(T − elapsedSec))` where `elapsedMs` is measured from API Gateway arrival time | 60 s timer: 6 s → 554 pts; 54 s → 506 pts (spec examples reproduce exactly); cold starts cannot distort scores |
-| FR-204 | Cumulative leaderboard ranked by total score DESC, tie-break by total answer time ASC; shows rank, name, score, total time | Forced score tie → faster player ranks higher; non-answerers rank below answerers (timeout adds `T×1000` ms) |
+| FR-204 | Cumulative leaderboard ranked by total score DESC, tie-break by total answer time ASC; shows rank, name, score, total time | Forced score tie → faster player ranks higher; each missed question adds `T×1000` ms to derived ranking time without a per-player timeout write |
 | FR-205 | Leaderboard event capped at top 50 (240 KB event limit); full list available over HTTP | 500-player leaderboard event stays under limit; admin screen can still show full list via `GET /games/{id}` |
 
 ## 6. Evaluation rubric traceability
@@ -103,6 +103,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 
 - Both games run end-to-end on real phones with zero manual refreshes.
 - p95 submit→ack < 250 ms; p95 publish→receive < 300 ms (measured, printed in SRS).
+- These are targets, not established results; see the dated live measurements and limitations in SRS §10.
 - 0 duplicate scores under double-tap + retry; 0 lost events at 500 players.
 - DevTools shows no answer key in player frames and no admin events on player connections.
 - Each teammate explains their half in ≤3 minutes.
