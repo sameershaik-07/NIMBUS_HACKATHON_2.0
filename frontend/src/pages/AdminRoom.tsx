@@ -1,61 +1,74 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Check, Copy, Crown, ExternalLink, Plus, Users } from "lucide-react";
 import type { AdminEvent } from "../../../shared/types";
+import { PageHeader } from "../components/site/PageHeader";
+import { DemoBar } from "../components/site/DemoBar";
+import { DemoRecovery } from "../components/site/DemoRecovery";
+import { Character, TEAMS, TeamAvatar } from "../components/art/Characters";
+import { LobbyPanel } from "../components/admin/LobbyPanel";
+import { QuizBoard } from "../components/admin/QuizBoard";
+import { ControlsBar } from "../components/admin/ControlsBar";
+import { TugArena } from "../components/admin/TugArena";
+import { GoldenDraw } from "../components/admin/GoldenDraw";
 import { api, loadAdminJwt } from "../lib/api";
+import { isJwtExpired } from "../lib/auth";
 import { sfx } from "../lib/sounds";
 import { haptics } from "../lib/haptics";
 import { isMockMode, useAdminSnapshot } from "../lib/useAdminSnapshot";
 import { useRealtime } from "../lib/useRealtime";
+import { useNow } from "../lib/useNow";
 import { mockApi } from "../lib/mock";
-import { fighterById } from "../game/characters";
-import { TugArena } from "../components/arena/TugArena";
-import { PageHeader } from "../components/site/PageHeader";
-import { LobbyPanel } from "../components/admin/LobbyPanel";
-import { QuizBoard } from "../components/admin/QuizBoard";
-import { ControlsBar } from "../components/admin/ControlsBar";
-import { DemoBar } from "../components/site/DemoBar";
-import { DemoRecovery } from "../components/site/DemoRecovery";
-import { GoldenDraw } from "../components/admin/GoldenDraw";
-import { WinnerOverlay } from "../components/common/WinnerOverlay";
-
-type Tab = "arena" | "lobby" | "board";
 
 export function AdminRoom() {
   const { roomCode = "" } = useParams();
   const code = roomCode.toUpperCase();
+  const nav = useNavigate();
+  const mock = isMockMode();
+  const jwt = mock ? "MOCK-ADMIN" : (loadAdminJwt() ?? "");
   const { snap, err, refresh } = useAdminSnapshot(code);
-  const [tab, setTab] = useState<Tab>("arena");
   const [busy, setBusy] = useState("");
   const [actErr, setActErr] = useState("");
-  const [rope, setRope] = useState({ a: 0, b: 0, offset: 0, scorer: "" });
-  const [progress, setProgress] = useState({ answered: 0, total: 0 });
-  const [winnerText, setWinnerText] = useState("");
-  const [showWinner, setShowWinner] = useState(true);
-  const [golden, setGolden] = useState<string | null>(null);
+  const [rope, setRope] = useState({ a: 0, b: 0, offset: 0, scorer: "", scorerTeam: undefined as "A" | "B" | undefined });
+  const [winnerEvent, setWinnerEvent] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
-  // Backfill rope/scores from the polled snapshot so a (re)mount or a missed
-  // event never shows a stale 0 — live ROPE_UPDATE events still refine this.
+  useEffect(() => {
+    if (mock) return;
+    const token = loadAdminJwt();
+    if (!token || isJwtExpired(token)) nav("/admin", { replace: true });
+  }, [mock, nav]);
+
   useEffect(() => {
     if (!snap) return;
-    setRope((prev) => ({
+    setRope((current) => ({
       a: snap.teamA.score,
       b: snap.teamB.score,
       offset: snap.ropeOffset ?? 0,
-      scorer: prev.scorer,
+      scorer: current.scorer,
+      scorerTeam: current.scorerTeam,
     }));
   }, [snap]);
 
   const onEvent = useCallback(
-    (e: AdminEvent) => {
-      if (e.type === "ROPE_UPDATE") {
-        setRope({ a: e.teamAScore, b: e.teamBScore, offset: e.ropeOffset, scorer: e.lastScorerName });
+    (event: AdminEvent) => {
+      if (event.type === "ROPE_UPDATE") {
+        setRope({
+          a: event.teamAScore,
+          b: event.teamBScore,
+          offset: event.ropeOffset,
+          scorer: event.lastScorerName,
+          scorerTeam: event.lastScorerTeam,
+        });
         sfx.pull();
         haptics.teamScore();
-      } else if (e.type === "ANSWER_PROGRESS") {
-        setProgress({ answered: e.answered, total: e.total });
-      } else if (e.type === "GAME_OVER") {
-        setWinnerText(e.winnerText);
-        setShowWinner(true);
+      } else if (event.type === "GAME_OVER") {
+        setWinnerEvent(event.winnerText);
+        setRope((current) => ({
+          ...current,
+          ...(typeof event.teamAScore === "number" ? { a: event.teamAScore } : {}),
+          ...(typeof event.teamBScore === "number" ? { b: event.teamBScore } : {}),
+        }));
         sfx.win();
         haptics.win();
       }
@@ -67,151 +80,408 @@ export function AdminRoom() {
   useRealtime({
     channel: "admin",
     gameId: code,
-    ...(isMockMode() ? {} : { jwt: loadAdminJwt() ?? undefined }),
-    onEvent: (e) => onEvent(e as AdminEvent),
+    ...(!mock ? { jwt } : {}),
+    ...(snap ? { snapshotSeq: snap.seq } : {}),
+    onEvent: (event) => onEvent(event as AdminEvent),
     onSnapshot: () => void refresh(),
   });
+
+  const now = useNow(snap?.status === "ACTIVE", 250);
+  const remaining = snap?.questionDeadlineAt ? Math.max(0, snap.questionDeadlineAt - now) : null;
+  const remainSec = remaining === null ? null : Math.ceil(remaining / 1000);
 
   async function act(label: "start" | "next" | "lock" | "finish"): Promise<void> {
     setBusy(label);
     setActErr("");
     sfx.tap();
     try {
-      if (isMockMode()) {
+      if (mock) {
         if (label === "start") mockApi.start(code);
-        else if (label === "lock") mockApi.lock(code);
+        else if (label === "lock") mockApi.lock(code, snap?.currentQuestionIndex ?? 0);
         else if (label === "next") mockApi.next(code);
         else mockApi.finish(code);
       } else {
-        const jwt = loadAdminJwt() ?? "";
+        if (!jwt) throw new Error("Sign in again to control this room.");
         if (label === "start") await api.start(code, jwt);
         else if (label === "lock") await api.lock(code, snap?.currentQuestionIndex ?? 0, jwt);
         else if (label === "next") await api.next(code, jwt);
         else await api.finish(code, jwt);
       }
       await refresh();
-    } catch (e) {
-      setActErr(e instanceof Error ? e.message : `${label} failed.`);
+    } catch (error) {
+      setActErr(error instanceof Error ? error.message : `${label} failed.`);
     } finally {
       setBusy("");
     }
   }
 
+  async function copyLink(joinUrl: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* the URL is shown below */
+    }
+  }
+
+  if (!snap) {
+    return (
+      <main className="wrap-admin admin-arena-page">
+        <PageHeader code={code} mode="Host" right={<Link className="nav-login" to="/admin">Console</Link>} />
+        <section className="admin-arena-loading">
+          <span className="loading-pulse" aria-hidden="true" />
+          <h1>Opening room {code}…</h1>
+          {err ? (
+            <>
+              <p>{err}</p>
+              <Link className="btn" to="/admin">Back to host sign in</Link>
+              <DemoRecovery message={err} />
+            </>
+          ) : (
+            <p>Fetching the host snapshot.</p>
+          )}
+        </section>
+      </main>
+    );
+  }
+
   const joinUrl = `${window.location.origin}/join/${code}`;
-  const unbalanced =
-    !!snap && snap.gameType === "TUG_OF_WAR" && Math.abs(snap.teamA.count - snap.teamB.count) >= 2;
-  const finished = snap?.status === "FINISHED" || winnerText !== "";
-  const goldenName = golden ? fighterName(golden) : null;
+  const quiz = snap.gameType === "LIVE_QUIZ";
+  const finished = snap.status === "FINISHED";
+  const unbalanced = snap.gameType === "TUG_OF_WAR" && Math.abs(snap.teamA.count - snap.teamB.count) >= 2;
+  const canStart = snap.playerCount > 0 && (!snap.gameType || snap.gameType === "LIVE_QUIZ" || (snap.teamA.count > 0 && snap.teamB.count > 0));
+  const tugWinner: "A" | "B" | null = finished && snap.gameType === "TUG_OF_WAR"
+    ? rope.a !== rope.b
+      ? rope.a > rope.b
+        ? "A"
+        : "B"
+      : snap.teamA.totalTimeMs <= snap.teamB.totalTimeMs
+        ? "A"
+        : "B"
+    : null;
+  const winnerText =
+    winnerEvent ??
+    (finished
+      ? snap.gameType === "TUG_OF_WAR"
+        ? `Team ${tugWinner} takes the rope`
+        : snap.leaderboard[0]
+          ? `${snap.leaderboard[0].name} takes the crown`
+          : "Game over"
+      : "");
+  const players = snap.leaderboard.map((entry) => entry.name);
+  const activeProgress = snap.answeredThisQuestion ?? 0;
+  const playerWord = snap.playerCount === 1 ? "player" : "players";
 
   return (
-    <main className="wrap-admin">
-      <PageHeader code={code} mode="Host" />
-      <p className="section-kicker">Live console</p>
-      <h1>Room {code}</h1>
+    <main className="wrap-admin admin-arena-page">
+      <PageHeader
+        code={code}
+        mode={quiz ? "Live Quiz" : "Tug of War"}
+        right={<Link className="nav-login" to="/admin">Console</Link>}
+      />
       <DemoBar context="Can't reach the live backend for live updates" />
-      {snap && (
-        <p>
-          {snap.gameType === "TUG_OF_WAR" ? "Tug of War" : "Live Quiz"} · {snap.status} · {snap.playerCount} players
-        </p>
-      )}
 
-      <div className="tabbar" role="tablist" aria-label="Arena views">
-        {(["arena", "lobby", "board"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            type="button"
-            className={`tab ${tab === t ? "tab-on" : ""}`}
-            onClick={() => setTab(t)}
-          >
-            {t === "arena" ? "Arena" : t === "lobby" ? "Lobby" : "Board"}
-          </button>
-        ))}
-      </div>
-
-      {tab === "arena" && snap?.gameType === "TUG_OF_WAR" && (
-        <div className="card" style={{ marginTop: 12 }}>
-          <h2>Rope</h2>
-          <TugArena
-            offset={rope.offset}
-            scoreA={rope.a}
-            scoreB={rope.b}
-            winner={snap.status === "FINISHED" ? (rope.b >= rope.a ? "B" : "A") : null}
-            lastScorer={rope.scorer}
-          />
-        </div>
-      )}
-
-      {tab === "arena" && snap?.gameType === "LIVE_QUIZ" && (
-        <div className="card" style={{ marginTop: 12 }}>
-          <h2>Arena</h2>
-          <p>Quiz runs on the players&apos; phones — watch the Board tab for the live standings.</p>
-        </div>
-      )}
-
-      {tab === "lobby" && (
-        <div style={{ marginTop: 12 }}>
-          <LobbyPanel
-            code={code}
-            joinUrl={joinUrl}
-            playerCount={snap?.playerCount ?? 0}
-            teamA={snap?.teamA.count ?? 0}
-            teamB={snap?.teamB.count ?? 0}
-            unbalanced={!!unbalanced}
-            status={snap?.status ?? "…"}
-          />
-        </div>
-      )}
-
-      {tab === "board" && snap && (
-        snap.gameType === "LIVE_QUIZ" ? (
-          <QuizBoard snap={snap} answered={progress.answered} total={progress.total} />
-        ) : (
-          <div className="card" style={{ marginTop: 12 }}>
-            <h2>Board</h2>
-            <div className="kv">
-              <span>
-                <span className="team-a-tag">Heroes {rope.a}</span>
-              </span>
-              <span>
-                <span className="team-b-tag">Doom {rope.b}</span>
-              </span>
-            </div>
+      <header className="arena-head">
+        <div className="arena-title">
+          <p className="eyebrow">Host projector</p>
+          <h1>
+            Room <span>{code}</span>
+          </h1>
+          <div className="arena-meta">
+            <span className={`status-pill status-${snap.status.toLowerCase()}`}>
+              {snap.status === "LOBBY"
+                ? "Lobby"
+                : snap.status === "ACTIVE"
+                  ? "Live"
+                  : snap.status === "QUESTION_RESULTS"
+                    ? "Answers in"
+                    : "Finished"}
+            </span>
+            <span>
+              <Users size={14} aria-hidden="true" /> {snap.playerCount} {playerWord}
+            </span>
+            <span>
+              {snap.questionCount} question{snap.questionCount === 1 ? "" : "s"}
+            </span>
+            {quiz && snap.timeLimitSec && <span>{snap.timeLimitSec}s per question</span>}
           </div>
-        )
+        </div>
+        <div className="arena-head-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyLink(joinUrl)}>
+            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+            {copied ? "Copied" : "Copy join link"}
+          </button>
+          <a className="btn btn-sm" href={joinUrl} target="_blank" rel="noreferrer">
+            Open player view <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        </div>
+      </header>
+
+      {(err || actErr) && (
+        <div className="notice notice-error" role="alert">
+          <span>{err || actErr}</span>
+        </div>
       )}
 
-      <div style={{ marginTop: 12 }}>
-        <ControlsBar
-          busy={busy}
-          onStart={() => void act("start")}
-          onNext={() => void act("next")}
-          onLock={() => void act("lock")}
-          onFinish={() => void act("finish")}
-        />
+      <div className="arena-layout">
+        <div className="arena-main">
+          {snap.status === "LOBBY" && (
+            <>
+              <LobbyPanel
+                code={code}
+                gameType={snap.gameType}
+                joinUrl={joinUrl}
+                playerCount={snap.playerCount}
+                teamA={snap.teamA.count}
+                teamB={snap.teamB.count}
+                unbalanced={unbalanced}
+                status={snap.status}
+                players={players}
+              />
+              {mock && (
+                <button
+                  type="button"
+                  className="btn btn-secondary demo-players-btn"
+                  onClick={() => {
+                    try {
+                      mockApi.addBots(code);
+                      void refresh();
+                    } catch (error) {
+                      setActErr(error instanceof Error ? error.message : "Couldn't add demo players.");
+                    }
+                  }}
+                >
+                  <Plus size={16} aria-hidden="true" /> Add demo players
+                </button>
+              )}
+            </>
+          )}
+
+          {snap.gameType === "TUG_OF_WAR" && snap.status !== "LOBBY" && (
+            <section className="arena-tug-panel">
+              <TugArena
+                offset={rope.offset}
+                scoreA={rope.a}
+                scoreB={rope.b}
+                winner={tugWinner}
+                lastScorer={rope.scorer}
+                {...(rope.scorerTeam ? { lastScorerTeam: rope.scorerTeam } : {})}
+              />
+              <div className="tug-admin-stats">
+                <article className="team-score team-score-a">
+                  <TeamAvatar team="A" size={42} />
+                  <div>
+                    <span>Team A · {TEAMS.A.name}</span>
+                    <strong>{rope.a}</strong>
+                  </div>
+                  <small>{snap.teamA.count} {snap.teamA.count === 1 ? "player" : "players"}</small>
+                </article>
+                <div className="tug-vs">vs</div>
+                <article className="team-score team-score-b">
+                  <TeamAvatar team="B" size={42} />
+                  <div>
+                    <span>Team B · {TEAMS.B.name}</span>
+                    <strong>{rope.b}</strong>
+                  </div>
+                  <small>{snap.teamB.count} {snap.teamB.count === 1 ? "player" : "players"}</small>
+                </article>
+              </div>
+              <div className="arena-progress-row">
+                <span>
+                  Finished <b>{snap.playersFinished ?? 0}</b> of <b>{snap.playerCount}</b> {playerWord}
+                </span>
+                <span>
+                  Answers locked when every pull is in
+                </span>
+              </div>
+            </section>
+          )}
+
+          {quiz && snap.status !== "LOBBY" && (
+            <section className="arena-quiz-panel">
+              <div className="arena-quiz-head">
+                <div>
+                  <p className="eyebrow">
+                    {snap.status === "QUESTION_RESULTS"
+                      ? "Answers locked"
+                      : snap.status === "FINISHED"
+                        ? "Final board"
+                        : "Question live"}
+                  </p>
+                  <h2>
+                    {snap.currentQuestion
+                      ? snap.currentQuestion.text
+                      : snap.status === "FINISHED"
+                        ? winnerText
+                        : "Waiting for the next question."}
+                  </h2>
+                </div>
+                {snap.status === "ACTIVE" && remainSec !== null && (
+                  <div className={`arena-clock ${remainSec <= 5 ? "is-urgent" : ""}`} role="timer">
+                    <strong>{remainSec}</strong>
+                    <span>seconds</span>
+                  </div>
+                )}
+              </div>
+
+              {snap.currentQuestion && snap.status !== "FINISHED" && (
+                <div className="arena-answer-key">
+                  {(["A", "B", "C", "D"] as const).map((option) => (
+                    <span
+                      key={option}
+                      className={`arena-key-option ${snap.currentQuestion?.correctOption === option ? "is-correct" : ""}`}
+                    >
+                      <b>{option}</b>
+                      {snap.currentQuestion?.options[option]}
+                    </span>
+                  ))}
+                  <small>Answer key visible on the host screen only.</small>
+                </div>
+              )}
+
+              {snap.status === "ACTIVE" && (
+                <div className="arena-answered-bar">
+                  <span>
+                    Answered <b>{activeProgress}</b> / {snap.playerCount}
+                  </span>
+                  <span className="arena-answered-track" aria-hidden="true">
+                    <i style={{ width: `${snap.playerCount ? (activeProgress / snap.playerCount) * 100 : 0}%` }} />
+                  </span>
+                </div>
+              )}
+
+              {snap.status === "QUESTION_RESULTS" && (
+                <p className="arena-results-note">
+                  The correct answer is highlighted. Advance with “Next question” when the room is ready.
+                </p>
+              )}
+            </section>
+          )}
+
+          {finished && (
+            <section className={`arena-winner ${tugWinner ? `winner-${tugWinner.toLowerCase()}` : ""}`}>
+              <div className="arena-winner-art" aria-hidden="true">
+                {tugWinner ? (
+                  <>
+                    <Character team={tugWinner} pose="win" className="winner-mascot" />
+                    <Character team={tugWinner === "A" ? "B" : "A"} pose="lose" className="winner-mascot is-losers" />
+                  </>
+                ) : (
+                  <>
+                    <Character team="A" pose="idle" className="winner-mascot" />
+                    <Character team="B" pose="idle" className="winner-mascot is-losers" />
+                  </>
+                )}
+              </div>
+              <div className="arena-winner-copy">
+                <span className="winner-crown">
+                  <Crown size={18} aria-hidden="true" /> Final result
+                </span>
+                <h2>{winnerText}</h2>
+                <p>
+                  {quiz
+                    ? snap.leaderboard[0]
+                      ? `${snap.leaderboard[0].name} finished on ${snap.leaderboard[0].score} points. The full board is on the rail.`
+                      : "No answers were recorded."
+                    : `Team A ${rope.a} · Team B ${rope.b}. Ties are broken by team answer time.`}
+                </p>
+              </div>
+            </section>
+          )}
+
+          {finished && (
+            <GoldenDraw
+              onDraw={() => {
+                sfx.win();
+              }}
+            />
+          )}
+
+          <ControlsBar
+            gameType={snap.gameType}
+            status={snap.status}
+            busy={busy}
+            canStart={canStart}
+            onStart={() => void act("start")}
+            onNext={() => void act("next")}
+            onLock={() => void act("lock")}
+            onFinish={() => void act("finish")}
+          />
+        </div>
+
+        <aside className="arena-rail">
+          <section className="arena-rail-card">
+            <div className="arena-rail-head">
+              <h2>Board</h2>
+              <span>{snap.playerCount} {playerWord}</span>
+            </div>
+            {quiz ? (
+              <QuizBoard snap={snap} answered={activeProgress} total={snap.playerCount} />
+            ) : (
+              <ol className="arena-tug-board">
+                {snap.leaderboard.slice(0, 10).map((entry) => (
+                  <li key={entry.playerId}>
+                    <span>{entry.rank}</span>
+                    <b>{entry.name}</b>
+                    <em>{entry.score} pts</em>
+                  </li>
+                ))}
+                {snap.leaderboard.length === 0 && <li className="arena-board-empty">No players yet.</li>}
+              </ol>
+            )}
+          </section>
+
+          <section className="arena-rail-card arena-rail-status">
+            <h2>Room status</h2>
+            <dl>
+              <div>
+                <dt>Mode</dt>
+                <dd>{quiz ? "Live Quiz" : "Tug of War"}</dd>
+              </div>
+              <div>
+                <dt>Players</dt>
+                <dd>{snap.playerCount}</dd>
+              </div>
+              {!quiz && (
+                <div>
+                  <dt>Teams</dt>
+                  <dd>
+                    <span className="mini-team-tag is-a">A {snap.teamA.count}</span>
+                    <span className="mini-team-tag is-b">B {snap.teamB.count}</span>
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>Question</dt>
+                <dd>
+                  {snap.currentQuestionIndex >= 0 ? snap.currentQuestionIndex + 1 : 0}/{snap.questionCount}
+                </dd>
+              </div>
+              {quiz && snap.status === "ACTIVE" && remainSec !== null && (
+                <div>
+                  <dt>Clock</dt>
+                  <dd className={remainSec <= 5 ? "is-urgent" : ""}>{remainSec}s</dd>
+                </div>
+              )}
+              <div>
+                <dt>Updates</dt>
+                <dd className="arena-fallback-note">Live socket + 2s snapshot fallback</dd>
+              </div>
+            </dl>
+          </section>
+
+          {snap.status === "LOBBY" && unbalanced && (
+            <p className="notice notice-gold">
+              Teams are uneven. Start still works, but a 5–1 pull is not a classic.
+            </p>
+          )}
+        </aside>
       </div>
 
-      {finished && (
-        <GoldenDraw
-          onDraw={(id) => {
-            setGolden(id);
-            sfx.win();
-          }}
-        />
-      )}
-
-      {(err || actErr) && <p role="alert">{err || actErr}</p>}
-      {(err || actErr) && <DemoRecovery message={err || actErr} />}
-      {finished && winnerText && showWinner && (
-        <WinnerOverlay text={winnerText} golden={goldenName} onClose={() => setShowWinner(false)} />
-      )}
+      <p className="arena-footer-note">
+        Players never see this rope or the full board. They only get their own score, the question, and the result after lock.
+      </p>
     </main>
   );
-}
-
-function fighterName(id: string | null): string | null {
-  if (!id) return null;
-  const f = fighterById(id);
-  return `${f.name}, ${f.title}`;
 }

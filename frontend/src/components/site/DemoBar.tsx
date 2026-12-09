@@ -8,19 +8,30 @@ interface Props {
   context: string;
 }
 
-/**
- * Non-blocking connectivity banner. Appears only when the backend cannot be
- * reached (or was never configured) and demo mode is off. One click enables
- * the offline demo room — every button on the site works in demo mode.
- */
+/** Turns the offline arena on and reloads into the same route. */
+export function startDemo(): void {
+  setDemoMode(true);
+  const url = new URL(window.location.href);
+  url.searchParams.set("mock", "1");
+  window.location.href = url.toString();
+}
+
+export function stopDemo(): void {
+  setDemoMode(false);
+  const url = new URL(window.location.href);
+  url.searchParams.delete("mock");
+  window.location.href = url.toString();
+}
+
+/** Non-blocking connectivity banner. Hidden while the live API answers. */
 export function DemoBar({ context }: Props) {
   const [status, setStatus] = useState<BackendStatus>("unknown");
 
   useEffect(() => {
     if (isMockMode()) return;
     let live = true;
-    void probeBackend().then((s) => {
-      if (live) setStatus(s);
+    void probeBackend().then((value) => {
+      if (live) setStatus(value);
     });
     return () => {
       live = false;
@@ -35,39 +46,36 @@ export function DemoBar({ context }: Props) {
         <WifiOff size={18} />
       </span>
       <span className="demo-bar-text">
-        <strong>Backend {status === "unconfigured" ? "not configured" : "unreachable"}</strong>
-        {` — ${context} — or keep playing offline.`}
+        <strong>{status === "unconfigured" ? "Live arena not configured" : "Live arena offline"}</strong>
+        {` — ${context}. You can run the same game offline.`}
       </span>
-      <button
-        type="button"
-        className="demo-bar-btn"
-        onClick={() => {
-          setDemoMode(true);
-          window.location.reload();
-        }}
-      >
+      <button type="button" className="btn btn-sm demo-bar-btn" onClick={startDemo}>
         <FlaskConical size={15} aria-hidden="true" />
-        Play the demo
+        Open demo
       </button>
     </div>
   );
 }
 
-/** Small LIVE / DEMO chip for page headers, with an exit-demo action. */
+/** Explicit demo entry used on the host sign-in screen. */
+export function DemoButton({ label = "Open the offline demo" }: { label?: string }) {
+  return (
+    <button type="button" className="btn btn-secondary btn-block" onClick={startDemo}>
+      <FlaskConical size={17} aria-hidden="true" />
+      {label}
+    </button>
+  );
+}
+
+/** Small DEMO chip for page headers, with an exit-demo action. */
 export function ModeChip() {
-  const demo = isMockMode();
-  if (!demo) return null;
+  if (!isMockMode()) return null;
   return (
     <button
       type="button"
       className="mode-chip"
-      title="Demo mode is on — everything runs offline. Click to turn it off."
-      onClick={() => {
-        setDemoMode(false);
-        const url = new URL(window.location.href);
-        url.searchParams.delete("mock");
-        window.location.href = url.toString();
-      }}
+      title="Demo mode is on — admin and player tabs share an offline arena. Click to exit."
+      onClick={stopDemo}
     >
       <FlaskConical size={13} aria-hidden="true" />
       Demo · exit

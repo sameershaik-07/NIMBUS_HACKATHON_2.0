@@ -1,98 +1,137 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import {
+  ArrowRight,
+  Download,
+  FileJson,
+  ListChecks,
+  LogOut,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { PageHeader } from "../components/site/PageHeader";
 import { DemoBar } from "../components/site/DemoBar";
 import { DemoRecovery } from "../components/site/DemoRecovery";
+import { Character, TEAMS } from "../components/art/Characters";
 import { QuestionBankSchema, type GameType, type OptionKey } from "../../../shared/types";
-import { api, loadAdminJwt, saveAdminJwt } from "../lib/api";
-import { cognitoLogin } from "../lib/auth";
+import { ApiError, api, clearAdminJwt, loadAdminJwt, saveAdminJwt } from "../lib/api";
+import { adminNameFromJwt, cognitoLogin, isJwtExpired } from "../lib/auth";
+import { isCognitoConfigured } from "../lib/config";
 import { sfx } from "../lib/sounds";
-import { isMockMode } from "../lib/useAdminSnapshot";
-import { mockApi } from "../lib/mock";
+import { isMockMode, mockApi } from "../lib/mock";
+import { setDemoMode } from "../lib/demo";
+import { forgetRoom, listRecentRooms, rememberRoom } from "../lib/rooms";
 
-type BankQ = { text: string; options: Record<OptionKey, string>; correctOption: OptionKey };
-type Tab = "create" | "bank";
+type BankQuestion = { text: string; options: Record<OptionKey, string>; correctOption: OptionKey };
 
-const PRESETS: Record<string, BankQ[]> = {
-  "AWS basics (quiz)": [
-    { text: "Lambda bills by…", options: { A: "requests + GB-seconds", B: "servers", C: "months", D: "seats" }, correctOption: "A" },
-    { text: "DynamoDB partition key…", options: { A: "sorts", B: "distributes data", C: "encrypts", D: "backs up" }, correctOption: "B" },
-    { text: "AppSync Events publishers…", options: { A: "any client", B: "IAM (Lambda)", C: "nobody", D: "admins only" }, correctOption: "B" },
-  ],
-  "Tug sample (teams)": [
-    { text: "1 + 1?", options: { A: "2", B: "3", C: "4", D: "5" }, correctOption: "A" },
-    { text: "3 + 3?", options: { A: "6", B: "5", C: "7", D: "8" }, correctOption: "A" },
-  ],
-};
+const QUIZ_PRESET: BankQuestion[] = [
+  {
+    text: "Which AWS service publishes NIMBUS Arena events?",
+    options: { A: "Lambda", B: "S3", C: "AppSync Events", D: "IAM" },
+    correctOption: "C",
+  },
+  {
+    text: "Lambda bills by…",
+    options: { A: "requests + GB-seconds", B: "servers", C: "months", D: "seats" },
+    correctOption: "A",
+  },
+  {
+    text: "Where does quiz speed scoring get its clock?",
+    options: { A: "The phone", B: "API Gateway timeEpoch", C: "JavaScript Date", D: "The projector" },
+    correctOption: "B",
+  },
+];
+
+const TUG_PRESET: BankQuestion[] = [
+  {
+    text: "What is 7 × 6?",
+    options: { A: "36", B: "42", C: "48", D: "54" },
+    correctOption: "B",
+  },
+  {
+    text: "Which planet is closest to the Sun?",
+    options: { A: "Venus", B: "Mars", C: "Mercury", D: "Earth" },
+    correctOption: "C",
+  },
+  {
+    text: "How many players fit on one rope team?",
+    options: { A: "3", B: "4", C: "5", D: "8" },
+    correctOption: "C",
+  },
+];
 
 const CSV_TEMPLATE = `text,optionA,optionB,optionC,optionD,correct
-"Lambda bills by…?","requests + GB-seconds","servers","months","seats",A
-"2 + 2?","4","3","5","6",A
+"What is 7 x 6?","36","42","48","54",B
+"Which planet is closest to the Sun?","Venus","Mars","Mercury","Earth",C
 `;
 
-function parseCsv(text: string): { rows: BankQ[]; errors: string[] } {
+function parseCsv(text: string): { rows: BankQuestion[]; errors: string[] } {
   const errors: string[] = [];
-  const rows: BankQ[] = [];
-  // Minimal CSV: handles quoted fields with commas and "" escapes.
+  const rows: BankQuestion[] = [];
   const records: string[][] = [];
   let field = "";
   let record: string[] = [];
   let inQuotes = false;
+
   for (let i = 0; i < text.length; i++) {
-    const c = text[i];
+    const char = text[i];
     if (inQuotes) {
-      if (c === '"') {
+      if (char === '"') {
         if (text[i + 1] === '"') {
           field += '"';
-          i++;
+          i += 1;
         } else {
           inQuotes = false;
         }
       } else {
-        field += c;
+        field += char;
       }
-    } else if (c === '"') {
+    } else if (char === '"') {
       inQuotes = true;
-    } else if (c === ",") {
+    } else if (char === ",") {
       record.push(field);
       field = "";
-    } else if (c === "\n") {
+    } else if (char === "\n") {
       record.push(field);
       records.push(record);
       record = [];
       field = "";
-    } else if (c === "\r") {
-      /* skip */
-    } else {
-      field += c;
+    } else if (char !== "\r") {
+      field += char;
     }
   }
   if (field !== "" || record.length > 0) {
     record.push(field);
     records.push(record);
   }
-  const data = records.filter((r) => r.some((x) => x.trim() !== ""));
-  if (data.length === 0) return { rows, errors: ["CSV is empty."] };
-  const header = data[0].map((h) => h.trim().toLowerCase());
-  const need = ["text", "optiona", "optionb", "optionc", "optiond", "correct"];
-  const missing = need.filter((n, i) => header[i] !== n);
-  if (missing.length > 0) {
-    return { rows, errors: [`Header must be: text,optionA,optionB,optionC,optionD,correct — bad column(s): ${missing.join(", ")}`] };
+
+  const data = records.filter((row) => row.some((cell) => cell.trim() !== ""));
+  if (data.length === 0) return { rows, errors: ["That CSV is empty."] };
+  const header = data[0].map((cell) => cell.trim().toLowerCase());
+  const expected = ["text", "optiona", "optionb", "optionc", "optiond", "correct"];
+  if (expected.some((name, index) => header[index] !== name)) {
+    return {
+      rows,
+      errors: ["Header must be: text,optionA,optionB,optionC,optionD,correct"],
+    };
   }
-  data.slice(1).forEach((r, i) => {
-    const line = i + 2;
-    if (r.length < 6) {
-      errors.push(`Row ${line}: expected 6 columns, got ${r.length}.`);
+
+  data.slice(1).forEach((row, index) => {
+    const line = index + 2;
+    if (row.length < 6) {
+      errors.push(`Row ${line}: expected 6 columns, got ${row.length}.`);
       return;
     }
-    const correct = r[5].trim().toUpperCase();
+    const correct = row[5].trim().toUpperCase();
     if (!["A", "B", "C", "D"].includes(correct)) {
-      errors.push(`Row ${line}: correct must be A/B/C/D, got "${r[5].trim()}".`);
+      errors.push(`Row ${line}: correct must be A, B, C or D.`);
       return;
     }
     rows.push({
-      text: r[0].trim(),
-      options: { A: r[1].trim(), B: r[2].trim(), C: r[3].trim(), D: r[4].trim() },
+      text: row[0].trim(),
+      options: { A: row[1].trim(), B: row[2].trim(), C: row[3].trim(), D: row[4].trim() },
       correctOption: correct as OptionKey,
     });
   });
@@ -101,49 +140,73 @@ function parseCsv(text: string): { rows: BankQ[]; errors: string[] } {
 
 export function Admin() {
   const nav = useNavigate();
-  const [jwt, setJwt] = useState<string | null>(() => loadAdminJwt());
+  const [jwt, setJwt] = useState<string | null>(() => {
+    const token = loadAdminJwt();
+    if (!token) return null;
+    if (token === "MOCK-ADMIN") return isMockMode() ? token : null;
+    if (isJwtExpired(token)) {
+      clearAdminJwt();
+      return null;
+    }
+    return token;
+  });
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
-  const [tab, setTab] = useState<Tab>("create");
   const [gameType, setGameType] = useState<GameType>("LIVE_QUIZ");
-  const [teamSize, setTeamSize] = useState(5);
   const [timeLimit, setTimeLimit] = useState(60);
-  const [bankText, setBankText] = useState(JSON.stringify(PRESETS["AWS basics (quiz)"], null, 2));
+  const [points, setPoints] = useState(10);
+  const [bankText, setBankText] = useState(() => JSON.stringify(QUIZ_PRESET, null, 2));
   const [bankErrors, setBankErrors] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [rooms, setRooms] = useState(() => listRecentRooms());
+  const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const mock = isMockMode();
+
+  function signInToken(token: string): void {
+    saveAdminJwt(token);
+    setJwt(token);
+  }
 
   async function login(): Promise<void> {
     setErr("");
-    setBusy(true);
+    setBusy("login");
     try {
-      if (isMockMode()) {
-        saveAdminJwt("MOCK-ADMIN");
-        setJwt("MOCK-ADMIN");
-      } else {
-        const token = await cognitoLogin(user, pass);
-        saveAdminJwt(token);
-        setJwt(token);
-      }
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Login failed.");
+      const token = await cognitoLogin(user, pass);
+      signInToken(token);
+      sfx.tap();
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Sign-in failed.");
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
-  function validateBank(): BankQ[] | null {
+  function enterDemo(): void {
+    setDemoMode(true);
+    signInToken("MOCK-ADMIN");
+    setErr("");
+  }
+
+  function logout(): void {
+    clearAdminJwt();
+    setJwt(null);
+    setErr("");
+    nav("/");
+  }
+
+  function validateBank(): BankQuestion[] | null {
     try {
       const parsed: unknown = JSON.parse(bankText);
-      const res = QuestionBankSchema.safeParse(parsed);
-      if (!res.success) {
-        setBankErrors(res.error.issues.map((i) => `${i.path.join(".") || "bank"}: ${i.message}`));
+      const result = QuestionBankSchema.safeParse(parsed);
+      if (!result.success) {
+        setBankErrors(result.error.issues.map((issue) => `${issue.path.join(".") || "bank"}: ${issue.message}`));
         return null;
       }
       setBankErrors([]);
-      return res.data as BankQ[];
+      return result.data;
     } catch {
-      setBankErrors(["Bank is not valid JSON — or upload a CSV file below."]);
+      setBankErrors(["This is not valid JSON. Upload a CSV or fix the brackets."]);
       return null;
     }
   }
@@ -155,230 +218,473 @@ export function Admin() {
       if (/\.json$/i.test(file.name)) {
         setBankText(text);
         setBankErrors([]);
-      } else {
-        const { rows, errors } = parseCsv(text);
-        setBankErrors(errors);
-        if (rows.length > 0) setBankText(JSON.stringify(rows, null, 2));
+        return;
       }
+      const { rows, errors } = parseCsv(text);
+      setBankErrors(errors);
+      if (rows.length > 0) setBankText(JSON.stringify(rows, null, 2));
     };
     reader.readAsText(file);
   }
 
   function downloadTemplate(): void {
-    const blob = new Blob([CSV_TEMPLATE], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "nimbus-bank-template.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
+    const blob = new Blob([CSV_TEMPLATE], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "nimbus-question-bank.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   async function create(): Promise<void> {
     if (!jwt) return;
     const questions = validateBank();
-    if (!questions) {
-      setTab("bank");
-      return;
-    }
+    if (!questions) return;
     setErr("");
-    setBusy(true);
+    setBusy("create");
     sfx.tap();
     try {
-      if (isMockMode()) {
-        const { roomCode } = mockApi.createRoom(gameType, timeLimit);
-        nav(`/admin/room/${roomCode}?mock=1`);
-        return;
+      let roomCode: string;
+      let questionCount: number;
+      if (mock) {
+        const response = mockApi.createRoom({
+          gameType,
+          questions,
+          timeLimitSec: timeLimit,
+          pointsPerQuestion: points,
+        });
+        roomCode = response.roomCode;
+        questionCount = response.questionCount;
+      } else {
+        const response = await api.createRoom({
+          jwt,
+          gameType,
+          questions,
+          ...(gameType === "LIVE_QUIZ" ? { timeLimitSec: timeLimit } : { pointsPerQuestion: points }),
+        });
+        roomCode = response.roomCode;
+        questionCount = response.questionCount;
       }
-      const res = await api.createRoom({ jwt, gameType, questions, timeLimitSec: gameType === "LIVE_QUIZ" ? timeLimit : undefined });
-      nav(`/admin/room/${res.roomCode}`);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't create the room — check the bank JSON.");
+      rememberRoom({ code: roomCode, gameType, questionCount });
+      nav(`/admin/room/${roomCode}`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearAdminJwt();
+        setJwt(null);
+        setErr("Your host session expired. Sign in again — the room was not created.");
+      } else {
+        setErr(error instanceof Error ? error.message : "Couldn't create the room.");
+      }
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
   if (!jwt) {
+    const canLogin = isCognitoConfigured();
     return (
-      <main className="wrap-admin">
-        <PageHeader
-          mode="Host"
-          right={
-            <Link className="nav-login" to="/">
-              View site
-            </Link>
-          }
-        />
-        <p className="section-kicker">Projector access</p>
-        <h1>Admin console</h1>
+      <main className="wrap-admin admin-page">
+        <PageHeader mode="Host" right={<Link className="nav-login" to="/">View site</Link>} />
         <DemoBar context="Can't reach the live backend to sign in" />
-        <form
-          className="card"
-          style={{ maxWidth: 440, marginTop: 14 }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void login();
-          }}
-        >
-          <label htmlFor="au">Admin username</label>
-          <input id="au" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" />
-          <label htmlFor="ap">Password</label>
-          <input id="ap" type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="current-password" />
-          <div style={{ marginTop: 12 }}>
-            <button className="btn" type="submit" disabled={busy}>
-              {busy ? "Signing in…" : "Sign in"}
+        <div className="admin-login-grid">
+          <section className="admin-login-copy">
+            <p className="eyebrow">Projector access</p>
+            <h1>Run the room.</h1>
+            <p className="lede">
+              Sign in to open a room, load a question bank, and control the projector. Players never
+              need an account — the room code is their ticket.
+            </p>
+            <div className="admin-login-scene" aria-hidden="true">
+              <Character team="A" pose="idle" className="admin-login-character is-a" />
+              <Character team="B" pose="idle" className="admin-login-character is-b" />
+            </div>
+            <ul className="admin-login-facts">
+              <li>AppSync broadcasts every score to the room.</li>
+              <li>Answer keys stay on this screen until lock.</li>
+              <li>Reconnect-safe: refresh and the room is still here.</li>
+            </ul>
+          </section>
+
+          <section className="admin-login-card panel">
+            <div className="admin-login-head">
+              <ShieldCheck size={22} aria-hidden="true" />
+              <div>
+                <h2>Host sign in</h2>
+                <p>Use the Cognito admin account for this deployment.</p>
+              </div>
+            </div>
+            {canLogin ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void login();
+                }}
+              >
+                <div className="field">
+                  <label htmlFor="admin-user">Username</label>
+                  <input
+                    id="admin-user"
+                    value={user}
+                    onChange={(event) => setUser(event.target.value)}
+                    autoComplete="username"
+                    placeholder="host"
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="admin-pass">Password</label>
+                  <input
+                    id="admin-pass"
+                    type="password"
+                    value={pass}
+                    onChange={(event) => setPass(event.target.value)}
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    required
+                  />
+                </div>
+                <button className="btn btn-block btn-lg" type="submit" disabled={!!busy}>
+                  {busy === "login" ? "Signing in…" : "Sign in"}
+                  {busy !== "login" && <ArrowRight size={18} aria-hidden="true" />}
+                </button>
+                {err && <p className="form-error" role="alert">{err}</p>}
+                {err && <DemoRecovery message={err} />}
+              </form>
+            ) : (
+              <div className="notice notice-gold" role="status">
+                This build has no Cognito client configured. The offline demo runs the full host flow
+                on this device.
+              </div>
+            )}
+
+            <div className="admin-login-divider">
+              <span>or run it offline</span>
+            </div>
+            <button className="btn btn-secondary btn-block" type="button" onClick={enterDemo}>
+              <Sparkles size={17} aria-hidden="true" />
+              Open the demo console
             </button>
-          </div>
-          {err && <p role="alert">{err}</p>}
-          {err && <DemoRecovery message={err} />}
-        </form>
+            <p className="admin-login-note">
+              Demo mode keeps the room in this browser and mirrors the server rules. Swap to the live
+              arena with one click before judging.
+            </p>
+          </section>
+        </div>
       </main>
     );
   }
 
+  const bankCount = (() => {
+    try {
+      const parsed: unknown = JSON.parse(bankText);
+      return Array.isArray(parsed) ? parsed.length : 0;
+    } catch {
+      return 0;
+    }
+  })();
+
   return (
-    <main className="wrap-admin">
+    <main className="wrap-admin admin-page">
       <PageHeader
-        mode="Host"
+        mode="Host console"
         right={
-          <Link className="nav-login" to="/">
-            View site
-          </Link>
+          <div className="admin-account">
+            <span className="admin-account-name">{mock ? "Demo host" : adminNameFromJwt(jwt)}</span>
+            <button className="nav-login" type="button" onClick={logout}>
+              <LogOut size={14} aria-hidden="true" /> Sign out
+            </button>
+          </div>
         }
       />
-      <p className="section-kicker">New game</p>
-      <h1>New room</h1>
       <DemoBar context="Can't reach the live backend to create rooms" />
-      <div className="tabbar" role="tablist" aria-label="Room setup">
-        {(["create", "bank"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            type="button"
-            className={`tab ${tab === t ? "tab-on" : ""}`}
-            onClick={() => setTab(t)}
-          >
-            {t === "create" ? "Create" : "Bank"}
-          </button>
-        ))}
-      </div>
 
-      {tab === "create" && (
-        <div className="card">
-          <label>Game</label>
-          <div className="opt-grid controls-grid">
-            <button
-              type="button"
-              className={`opt ${gameType === "LIVE_QUIZ" ? "opt-picked" : ""}`}
-              onClick={() => {
-                setGameType("LIVE_QUIZ");
-                setBankText(JSON.stringify(PRESETS["AWS basics (quiz)"], null, 2));
-                setBankErrors([]);
-              }}
-            >
-              Live Quiz
-            </button>
-            <button
-              type="button"
-              className={`opt ${gameType === "TUG_OF_WAR" ? "opt-picked" : ""}`}
-              onClick={() => {
-                setGameType("TUG_OF_WAR");
-                setBankText(JSON.stringify(PRESETS["Tug sample (teams)"], null, 2));
-                setBankErrors([]);
-              }}
-            >
-              Tug of War
-            </button>
-          </div>
-          {gameType === "LIVE_QUIZ" && (
-            <>
-              <label htmlFor="tl">Seconds per question</label>
-              <input id="tl" type="number" value={timeLimit} min={10} max={600} onChange={(e) => setTimeLimit(Number(e.target.value))} />
-            </>
-          )}
-          {gameType === "TUG_OF_WAR" && (
-            <>
-              <label htmlFor="ts">Target players per team (server cap: 5)</label>
-              <input id="ts" type="number" value={teamSize} min={1} max={5} onChange={(e) => setTeamSize(Math.max(1, Math.min(5, Number(e.target.value))))} />
-              <p className="muted">Rooms fill to {teamSize} per side; the server enforces the 5-player cap.</p>
-            </>
-          )}
-          <div style={{ marginTop: 12 }}>
-            <button className="btn" type="button" onClick={() => void create()} disabled={busy}>
-              {busy ? "Creating…" : "Create room"}
-            </button>
-          </div>
-          {err && <p role="alert">{err}</p>}
+      <header className="admin-head">
+        <div>
+          <p className="eyebrow">Host desk</p>
+          <h1>Run the room.</h1>
+          <p className="lede">
+            Create a room, load the bank, and keep the projector open. Everything else happens on the
+            players&apos; phones.
+          </p>
+        </div>
+        <div className="admin-head-badge">
+          <ListChecks size={18} aria-hidden="true" />
+          <span>
+            {mock ? "Offline demo" : "Live arena"} · {rooms.length} room{rooms.length === 1 ? "" : "s"} on this device
+          </span>
+        </div>
+      </header>
+
+      <div className="admin-grid">
+        <section className="admin-create panel">
+          <ol className="setup-steps">
+            <li className="setup-step">
+              <span className="setup-num">01</span>
+              <div className="setup-body">
+                <h2>Pick the game</h2>
+                <div className="game-switch" role="radiogroup" aria-label="Game type">
+                  <button
+                    type="button"
+                    className={`game-switch-option ${gameType === "LIVE_QUIZ" ? "is-picked" : ""}`}
+                    aria-pressed={gameType === "LIVE_QUIZ"}
+                    onClick={() => {
+                      setGameType("LIVE_QUIZ");
+                      setBankText(JSON.stringify(QUIZ_PRESET, null, 2));
+                      setBankErrors([]);
+                    }}
+                  >
+                    <span className="game-switch-icon">?</span>
+                    <span>
+                      <strong>Live Quiz</strong>
+                      <small>Everyone solo · speed scored</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`game-switch-option ${gameType === "TUG_OF_WAR" ? "is-picked" : ""}`}
+                    aria-pressed={gameType === "TUG_OF_WAR"}
+                    onClick={() => {
+                      setGameType("TUG_OF_WAR");
+                      setBankText(JSON.stringify(TUG_PRESET, null, 2));
+                      setBankErrors([]);
+                    }}
+                  >
+                    <span className="game-switch-icon">↔</span>
+                    <span>
+                      <strong>Tug of War</strong>
+                      <small>Two teams · five a side</small>
+                    </span>
+                  </button>
+                </div>
+
+                <div className="setup-fields">
+                  {gameType === "LIVE_QUIZ" ? (
+                    <div className="field">
+                      <label htmlFor="time-limit">Seconds per question</label>
+                      <input
+                        id="time-limit"
+                        type="number"
+                        min={10}
+                        max={600}
+                        value={timeLimit}
+                        onChange={(event) =>
+                          setTimeLimit(Math.max(10, Math.min(600, Number(event.target.value) || 10)))
+                        }
+                      />
+                      <span className="field-hint">The server deadline, not a phone timer. 10–600 seconds.</span>
+                    </div>
+                  ) : (
+                    <div className="field">
+                      <label htmlFor="points">Points per correct pull</label>
+                      <input
+                        id="points"
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={points}
+                        onChange={(event) =>
+                          setPoints(Math.max(1, Math.min(100, Number(event.target.value) || 1)))
+                        }
+                      />
+                      <span className="field-hint">One correct answer moves the rope four units at the default 10.</span>
+                    </div>
+                  )}
+                  <div className="team-cap-note">
+                    <span className="team-cap-avatars">
+                      <img src="/tug_of_war_characters/png/teamA_avatar.png" alt="" />
+                      <img src="/tug_of_war_characters/png/teamB_avatar.png" alt="" />
+                    </span>
+                    <span>Teams are capped at 5 players per side by the server.</span>
+                  </div>
+                </div>
+              </div>
+            </li>
+
+            <li className="setup-step">
+              <span className="setup-num">02</span>
+              <div className="setup-body">
+                <div className="setup-title-row">
+                  <div>
+                    <h2>Load the question bank</h2>
+                    <p>Paste JSON, upload a CSV/JSON file, or use a preset. The bank never goes to a phone before it is needed.</p>
+                  </div>
+                  <span className={`bank-count ${bankCount > 0 ? "has-questions" : ""}`}>
+                    {bankCount} question{bankCount === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                <div className="bank-actions">
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <Upload size={15} aria-hidden="true" /> Upload CSV / JSON
+                  </button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".csv,.json,application/json,text/csv"
+                    hidden
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) onFile(file);
+                      event.target.value = "";
+                    }}
+                  />
+                  <button className="btn btn-secondary btn-sm" type="button" onClick={downloadTemplate}>
+                    <Download size={15} aria-hidden="true" /> CSV template
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    type="button"
+                    onClick={() => {
+                      setBankText(JSON.stringify(gameType === "LIVE_QUIZ" ? QUIZ_PRESET : TUG_PRESET, null, 2));
+                      setBankErrors([]);
+                    }}
+                  >
+                    <FileJson size={15} aria-hidden="true" /> Reset to preset
+                  </button>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="bank">Questions (JSON)</label>
+                  <textarea
+                    id="bank"
+                    value={bankText}
+                    onChange={(event) => {
+                      setBankText(event.target.value);
+                      setBankErrors([]);
+                    }}
+                    spellCheck={false}
+                    rows={13}
+                  />
+                </div>
+
+                {bankErrors.length > 0 && (
+                  <ul className="bank-errors" role="alert">
+                    {bankErrors.slice(0, 6).map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="bank-preview">
+                  <span className="bank-preview-label">First look</span>
+                  {(() => {
+                    try {
+                      const parsed: unknown = JSON.parse(bankText);
+                      if (!Array.isArray(parsed)) return <span className="muted">No questions parsed.</span>;
+                      return parsed.slice(0, 3).map((item, index) => {
+                        const question = item as Partial<BankQuestion>;
+                        return (
+                          <span key={index} className="bank-preview-row">
+                            <b>Q{index + 1}</b>
+                            <span>{typeof question.text === "string" ? question.text : "Untitled question"}</span>
+                            <em>key {question.correctOption ?? "?"}</em>
+                          </span>
+                        );
+                      });
+                    } catch {
+                      return <span className="muted">Fix the JSON to see a preview.</span>;
+                    }
+                  })()}
+                </div>
+              </div>
+            </li>
+
+            <li className="setup-step">
+              <span className="setup-num">03</span>
+              <div className="setup-body setup-create">
+                <div>
+                  <h2>Open the room</h2>
+                  <p>
+                    You&apos;ll get a six-character code and a QR code. Share it, wait for the lobby, then start.
+                  </p>
+                </div>
+                <button className="btn btn-lg" type="button" onClick={() => void create()} disabled={!!busy}>
+                  {busy === "create" ? "Opening the room…" : "Create room"}
+                  {busy !== "create" && <ArrowRight size={18} aria-hidden="true" />}
+                </button>
+              </div>
+            </li>
+          </ol>
+          {err && <p className="form-error" role="alert">{err}</p>}
           {err && <DemoRecovery message={err} />}
-        </div>
-      )}
+        </section>
 
-      {tab === "bank" && (
-        <div className="card">
-          <h2>Question bank</h2>
-          <div className="opt-grid controls-grid">
-            <button type="button" className="btn btn-secondary" onClick={downloadTemplate}>
-              CSV template
-            </button>
-            <label className="btn btn-secondary" style={{ textAlign: "center", cursor: "pointer" }}>
-              Upload CSV / JSON
-              <input
-                type="file"
-                accept=".csv,.json"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onFile(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          </div>
-          <div className="opt-grid controls-grid" style={{ marginTop: 8 }}>
-            {Object.keys(PRESETS).map((name) => (
-              <button
-                key={name}
-                type="button"
-                className="opt"
-                onClick={() => {
-                  setBankText(JSON.stringify(PRESETS[name], null, 2));
-                  setBankErrors([]);
-                }}
-              >
-                Load preset: {name}
-              </button>
-            ))}
-          </div>
-          <label htmlFor="bank">Questions (JSON)</label>
-          <textarea
-            id="bank"
-            value={bankText}
-            onChange={(e) => setBankText(e.target.value)}
-            rows={12}
-            style={{ width: "100%", boxSizing: "border-box", fontFamily: "monospace", fontSize: 13 }}
-          />
-          {bankErrors.length > 0 && (
-            <ul role="alert">
-              {bankErrors.map((m, i) => (
-                <li key={i}>{m}</li>
-              ))}
+        <aside className="admin-side">
+          <section className="admin-side-card">
+            <div className="admin-side-head">
+              <h2>Your rooms</h2>
+              <span>{rooms.length}</span>
+            </div>
+            {rooms.length === 0 ? (
+              <p className="admin-side-empty">Rooms you create on this device show up here for a quick return.</p>
+            ) : (
+              <ul className="room-list">
+                {rooms.map((room) => (
+                  <li key={room.code}>
+                    <Link to={`/admin/room/${room.code}`} className="room-list-link">
+                      <span className={`room-list-type ${room.gameType === "TUG_OF_WAR" ? "is-tug" : "is-quiz"}`}>
+                        {room.gameType === "TUG_OF_WAR" ? "Tug" : "Quiz"}
+                      </span>
+                      <span className="room-list-code">{room.code}</span>
+                      <span className="room-list-meta">{room.questionCount} Q</span>
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                    <button
+                      type="button"
+                      className="room-list-remove"
+                      title="Remove from this device"
+                      aria-label={`Remove room ${room.code} from this device`}
+                      onClick={() => {
+                        forgetRoom(room.code);
+                        setRooms(listRecentRooms());
+                      }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="admin-side-card admin-side-note">
+            <p className="eyebrow">Host checklist</p>
+            <ul>
+              <li>Put the projector on the Lobby tab before players arrive.</li>
+              <li>Keep the host screen signed in — the API validates the token on every action.</li>
+              <li>Use “Finish now” if a room needs to end early; the final board still lands.</li>
             </ul>
-          )}
-          <div style={{ marginTop: 12 }}>
-            <button
-              className="btn btn-secondary"
-              type="button"
-              onClick={() => {
-                const ok = validateBank();
-                if (ok) setTab("create");
-              }}
-            >
-              Validate & back to Create
-            </button>
-          </div>
-        </div>
-      )}
+            <div className="admin-tip-mascots" aria-hidden="true">
+              <Character team="A" pose="idle" />
+              <span>Rally &amp; Scout approve this message.</span>
+              <Character team="B" pose="idle" />
+            </div>
+          </section>
+
+          <section className="admin-side-card admin-side-teams">
+            <p className="eyebrow">The two sides</p>
+            <div className="admin-team-row">
+              <img src="/tug_of_war_characters/png/teamA_avatar.png" alt="" />
+              <div>
+                <strong>{TEAMS.A.name}</strong>
+                <span>{TEAMS.A.mascot} · red corner</span>
+              </div>
+            </div>
+            <div className="admin-team-row">
+              <img src="/tug_of_war_characters/png/teamB_avatar.png" alt="" />
+              <div>
+                <strong>{TEAMS.B.name}</strong>
+                <span>{TEAMS.B.mascot} · blue corner</span>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>
     </main>
   );
 }
