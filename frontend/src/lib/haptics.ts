@@ -2,10 +2,28 @@
 
 function buzz(pattern: number | number[]): void {
   try {
-    if ("vibrate" in navigator) navigator.vibrate(pattern);
+    // Chrome logs a console error when vibrate() is called without a prior
+    // user gesture (e.g. on a realtime event). Only buzz after interaction.
+    if (!("vibrate" in navigator)) return;
+    if (!hasInteracted()) return;
+    navigator.vibrate(pattern);
   } catch {
     /* ignore */
   }
+}
+
+let interacted = false;
+
+if (typeof window !== "undefined") {
+  const mark = () => {
+    interacted = true;
+  };
+  window.addEventListener("pointerdown", mark, { passive: true });
+  window.addEventListener("keydown", mark);
+}
+
+function hasInteracted(): boolean {
+  return interacted;
 }
 
 export const haptics = {

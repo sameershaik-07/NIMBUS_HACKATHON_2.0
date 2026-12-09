@@ -1,70 +1,79 @@
-/* NIMBUS Arena design tokens — Discord-inspired arcade lobby.
-   Every colour, radius and type decision flows from here. */
+/* NIMBUS Arena — matchday design tokens.
+   Cream paper, aubergine ink, rope gold, and the two team colours from the
+   supplied mascots. The admin projector flips to the dark arena surface. */
 :root {
   /* Surfaces */
-  --canvas: #0a0d3a;
-  --canvas-deep: #06081f;
-  --surface: #1e2353;
-  --surface-onyx: #23272a;
-  --surface-black: #000000;
-  --paper: var(--canvas);
-  --paper-dim: var(--surface);
-  --paper-bright: #eef0ff;
-  --card: var(--surface);
-  --night: var(--canvas-deep);
+  --paper: #f4eee0;
+  --paper-raised: #fffaf0;
+  --paper-sunk: #e9e0cc;
+  --paper-deep: #ded2b8;
+  --ink: #251c42;
+  --ink-soft: #4b4266;
+  --ink-muted: #756b8a;
+  --ink-faint: #9a90a9;
 
-  /* Ink */
-  --ink: #ffffff;
-  --ink-soft: #d9ddf5;
-  --muted: #aab2d5;
-  --line: rgb(255 255 255 / 12%);
-  --line-strong: rgb(255 255 255 / 24%);
+  /* Brand */
+  --purple: #6b3ad1;
+  --purple-deep: #4a2195;
+  --purple-wash: #e9e1fb;
+  --gold: #f0b23a;
+  --gold-deep: #c4820b;
+  --gold-wash: #fdf0cf;
 
-  /* Brand chord */
-  --blurple: #5865f2;
-  --blurple-deep: #4752c4;
-  --blurple-wash: rgb(88 101 242 / 18%);
-  --green: #35ed7e;
-  --green-deep: #1fbf5f;
-  --green-wash: rgb(53 237 126 / 14%);
-  --magenta: #ec48bd;
-  --magenta-deep: #b12c8c;
-  --magenta-wash: rgb(236 72 189 / 16%);
-  --link: #00b0f4;
-  --yellow: #f0b232;
+  /* Teams + semantics */
+  --red: #d94a45;
+  --red-deep: #a72f2b;
+  --red-wash: #fbe3e0;
+  --blue: #2e6bc6;
+  --blue-deep: #1d4a92;
+  --blue-wash: #e1ebfa;
+  --green: #2f8c67;
+  --green-wash: #dff3e9;
+  --danger: #c33a43;
 
-  /* Game semantics */
-  --team-a: var(--green);
-  --team-a-deep: var(--green-deep);
-  --team-b: var(--magenta);
-  --team-b-deep: var(--magenta-deep);
-  --gold: var(--yellow);
-  --good: var(--green);
-  --bad: #ff5c6c;
-  --gold-wash: rgb(240 178 50 / 14%);
-  --gold-epic: rgb(240 178 50 / 20%);
-  --good-wash: var(--green-wash);
-  --bad-wash: rgb(255 92 108 / 14%);
+  /* Arena (admin projector) */
+  --arena: #1b1430;
+  --arena-raised: #261c43;
+  --arena-line: rgb(255 250 240 / 16%);
+  --arena-ink: #fffaf0;
+  --arena-muted: #b8adcc;
 
-  /* Overlays + shadows */
-  --scrim: rgb(4 6 28 / 78%);
-  --shade-hi: rgb(4 6 28 / 30%);
-  --shade-lo: rgb(4 6 28 / 82%);
-  --shadow-soft: rgb(0 0 0 / 40%);
-  --glow-violet: 0 24px 80px rgb(69 42 124 / 35%);
+  /* Lines + shadows */
+  --line: rgb(37 28 66 / 16%);
+  --line-strong: rgb(37 28 66 / 36%);
+  --shadow-soft: 0 18px 60px rgb(37 28 66 / 12%);
+  --shadow-card: 0 2px 0 rgb(37 28 66 / 8%), 0 20px 50px rgb(37 28 66 / 10%);
+  --hard-shadow: 4px 4px 0 var(--ink);
+  --hard-shadow-lg: 7px 7px 0 var(--ink);
 
   /* Shape */
-  --radius: 24px;
-  --radius-small: 12px;
-  --radius-pill: 999px;
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 26px;
+  --r-xl: 36px;
+  --pill: 999px;
 
   /* Type */
-  --font-display: "Hanken Grotesk", "Arial Black", system-ui, sans-serif;
-  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --font-body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   /* Layout */
   --tap: 52px;
-  --max-player: 480px;
-  --max-admin: 1180px;
-  --max-site: 1200px;
+  --max-site: 1220px;
+  --max-player: 520px;
+  --max-admin: 1280px;
+  --gutter: clamp(16px, 4vw, 32px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}
+
+:root {
+  --motion-fast: 160ms;
+  --motion-base: 280ms;
 }

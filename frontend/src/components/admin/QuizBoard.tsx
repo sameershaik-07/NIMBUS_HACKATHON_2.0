@@ -1,5 +1,5 @@
 import type { AdminSnapshot } from "../../../../shared/types";
-import { Podium } from "./Podium";
+import { TEAMS, TeamAvatar } from "../art/Characters";
 
 interface Props {
   snap: AdminSnapshot;
@@ -8,23 +8,54 @@ interface Props {
 }
 
 export function QuizBoard({ snap, answered, total }: Props) {
+  const rows = snap.leaderboard.slice(0, 12);
   return (
-    <div className="card" style={{ marginTop: 12 }}>
-      <h2>Board</h2>
-      <div className="kv">
-        <span>
-          Answered {answered}/{total || snap.playerCount}
-        </span>
-        <span>
-          Q{(snap.currentQuestionIndex ?? -1) + 1}/{snap.questionCount}
-        </span>
-      </div>
+    <section className="board-panel">
+      <header className="board-head">
+        <div>
+          <p className="eyebrow">Live standings</p>
+          <h2 className="board-title">The board</h2>
+        </div>
+        <div className="board-progress">
+          <strong>
+            {answered}/{total || snap.playerCount}
+          </strong>
+          <span>answered</span>
+        </div>
+      </header>
+
       {snap.currentQuestion && (
-        <p>
-          Now: <strong>{snap.currentQuestion.text}</strong> · key: {snap.currentQuestion.correctOption} (admin only)
-        </p>
+        <div className="board-question">
+          <span className="board-qnum">
+            Q{snap.currentQuestionIndex + 1}
+            <small>/{snap.questionCount}</small>
+          </span>
+          <div>
+            <strong>{snap.currentQuestion.text}</strong>
+            <span className="board-key">
+              Answer key <b>{snap.currentQuestion.correctOption}</b> — host screen only
+            </span>
+          </div>
+        </div>
       )}
-      <Podium board={snap.leaderboard} />
-    </div>
+
+      <ol className="board-list">
+        {rows.map((entry) => (
+          <li key={entry.playerId} className={entry.rank <= 3 ? "is-podium" : ""}>
+            <span className="board-rank">{entry.rank}</span>
+            <span className="board-name">{entry.name}</span>
+            <span className="board-score">{entry.score}</span>
+            <span className="board-time">{(entry.totalTimeMs / 1000).toFixed(1)}s</span>
+          </li>
+        ))}
+        {rows.length === 0 && <li className="board-empty">The board fills as players join.</li>}
+      </ol>
+
+      <footer className="board-foot">
+        <TeamAvatar team="A" size={30} />
+        <span>{TEAMS.A.name} vs {TEAMS.B.name} — no scores shown on player phones.</span>
+        <TeamAvatar team="B" size={30} />
+      </footer>
+    </section>
   );
 }
