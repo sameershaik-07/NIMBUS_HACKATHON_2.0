@@ -2,9 +2,9 @@
 
 > **Rule:** update this file on every code change (new file, fix, or decision).
 > If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
-> Frontend work is **paused** — do not start `frontend/src/` implementation.
+> Frontend work is paused except for the Cognito admin-auth and admin-room visual updates explicitly requested by the owner on 2026-12-09.
 
-**Region:** ap-south-1 · **Last updated:** 2026-12-09 · **Phase:** backend hardening is complete locally; the second-pass fixes below are **not deployed yet** because AWS credentials were removed after the exposed key was deactivated. Frontend work remains paused; AppSync client-key wiring is unverified.
+**Region:** ap-south-1 · **Last updated:** 2026-12-09 · **Phase:** Cognito verified-email recovery, token revocation, and the updated admin-room visual theme are live. Other frontend work remains paused; AppSync client-key wiring and countdown `/lock-public` remain unverified. Broader backend updates remain separate from these frontend deployments.
 
 ## Phase checklist
 
@@ -15,12 +15,14 @@
 | 2 — Backend support | samconfig, tests, CI, env example | ✅ done |
 | 3 — AWS deploy | SAM, backend services, smoke tests | ✅ LIVE 2026-12-09 — stack `nimbus-arena-dev` UPDATE_COMPLETE (64 resources); all ten handler paths and scheduler lock exercised in controlled flows |
 | 4 — Load test + SLOs | `load_test.py` at 100→500 players, p95s in SRS §10 | 🟡 Smoke samples recorded; 500-player run and publish-to-receive measurements pending. Submit p95 target is not met. |
-| 5 — Frontend | Client flows and AppSync subscription | ⏸ Paused by owner. Do not inspect or change `frontend/src/`; key wiring and countdown `/lock-public` call remain unverified. |
+| 5 — Frontend | Client flows and AppSync subscription | 🟡 Cognito admin auth and admin-room theme deployed (2026-12-09); other frontend work remains paused. AppSync key wiring and countdown `/lock-public` call remain unverified. |
 
 ## Fixes applied during backend completion
 
 | # | File | Fix |
 |---|---|---|
+| 53 | Frontend auth, `backend/template.yaml`, PRD/SRS | Added Cognito first-login password challenge, forgot/reset password UI, tab-scoped sessions, token refresh + one-time API retry, single-session revocation, verified-email recovery settings, and auth runbook. Auth-only CloudFormation change set applied (`UPDATE_COMPLETE`); frontend rebuilt with live stack config, synced to SiteBucket, and CloudFront invalidation completed. |
+| 54 | `frontend/src/styles/app.css` | Restyled admin room to match the paper/ink/violet/gold home and admin theme, retaining a dark tug stage as the gameplay focal panel; checked lobby and live quiz at 1440 px and 360 px with no horizontal overflow; rebuilt, synced to SiteBucket, invalidated CloudFront, and confirmed the live room route returns 200 with the new CSS. |
 | 1 | `backend/template.yaml` (StartFn/NextFn) | `LOCK_FN_ARN` now points at `SchedulerLockFn`, not HTTP-shaped `LockFn` |
 | 2 | `backend/template.yaml` (EventApi) | Added `AwsRegion` to Cognito config |
 | 3 | `backend/src/handlers/schedulerLock.ts` | Removed dead imports/`void` block |
@@ -129,12 +131,14 @@
 | 2026-12-09 | AWS/backend audit and deployment | stack UPDATE_COMPLETE (64 resources); all ten handlers exercised; scheduler auto-delete/retry/DLQ verified; five overdue schedules deleted; old Lambda/AppSync log groups set to seven days; six alarms and API access logs active |
 | 2026-12-09 | Backend performance/security hardening | asynchronous all-answered lock; parallel Start/Next effects; duplicate replay after lock; Zod 4.6.7; Vitest 5.1.2; `npm audit` zero findings |
 | 2026-12-09 | Verification | build/typecheck; 12/12 unit tests; `npm audit`; logic/no-leak gates; SAM validate/build; controlled Cognito/API/DynamoDB/AppSync/Scheduler flow pass |
+| 2026-12-09 | Cognito admin auth | Frontend typecheck/build pass; SAM validate/build pass; isolated CloudFormation change set modified only AdminPool + AdminPoolClient, no replacements; stack `UPDATE_COMPLETE`; live pool shows `verified_email` + auto-verified email, client revocation enabled and refresh flow active; one provisioned admin has a verified email; CloudFront site 200 and deployed bundle contains expected client ID + reset UI. Did not attempt sign-in/reset with owner credentials. |
+| 2026-12-09 | Admin room visual theme | Local demo review at 1440 px and 360 px; paper/ink/violet/gold surfaces match admin/home, active quiz and lobby reviewed; document/body scroll width equal viewport at 360 px; frontend typecheck/build clean; SiteBucket sync + CloudFront invalidation Completed; live `/admin/room/9R8ZGX` route 200 and updated CSS verified. |
 | 2026-12-09 | Latency sample | warm submit 869 ms client-side; one API integration 403 ms; eight warm state reads p50 468 ms / p95 787 ms; cold submit 1.956 s. Diagnostic only; submit SLO is unmet and 500-player run is pending |
 | 2026-12-09 | Frontend Discord-style rebuild (owner lifted pause) | `DESIGN.md` via getdesign; Discord art/Lottie in `frontend/public/discord/`; new `tokens.css`/`arcade.css`, `SiteNav` hover mega-menus, Lottie hero, marquee/game/steps/stats/CTA/footer; re-themed Join/Play/Admin(+Room); deleted dead `doomsday.css`; favicon added; typecheck+build clean; `verify_no_leak.py` PASS; desktop nav-open + 390px join/play/admin-room screenshots, mock quiz answer flow (Correct +532), 0 console errors |
 | 2026-12-09 | Concurrency check | 10 players / 8 workers: 10/10 joined and answered, submit p50 1,319 ms / p95 1,655 ms. 100 players / 25 workers: 72 joined; remaining requests received 503 at Lambda concurrency limit 10. Quota request for 1,000 is `CASE_OPENED` |
 | 2026-12-09 | Credential response | CloudTrail showed 655 events on 2026-12-08 from Boto3/AWS CLI user-agent families, with no authentication failures; failed calls were discovery/validation and already-absent schedule deletes. Exposed key deactivated and `.env` entries removed |
 | 2026-12-09 | Second-pass audit (local) | typecheck + build clean; 29/29 vitest; `verify_logic.py` + `verify_no_leak.py` PASS; `sam validate --lint` + `sam build` pass. Live deploy/load re-run blocked: root `.env` is empty and the cached AWS key is inactive |
-| 2026-12-09 | Credential check | AWS CLI v2 installed/fixed on PATH; supplied access key rejected by STS global + regional, IAM, and S3 (`InvalidClientTokenId` / `InvalidAccessKeyId`). No live call can be authorized until a valid active key or SSO profile exists |
+| 2026-12-09 | Credential check | Previous supplied access key had been rejected by STS; a valid local AWS CLI identity was subsequently configured and verified with `sts get-caller-identity` for the dev stack account. Credential material remains local. |
 | 2026-12-07 | OpenCode lean tooling final: 4 MCPs (aws-knowledge, aws-pricing, context7, playwright) + Superpowers + 4 skills. GitHub MCP dropped by owner decision → `gh` CLI instead (endpoint has no DCR; server env can't resolve `{env:}` headers). `opencode_console` is an internal built-in — not removable via config, cosmetic only. |
 | 2026-12-07 | Design-tooling batch: hallmark + hairline (create/adopt) + unslop skills in `.agents/skills/` (shared via git); Astryx CLI global; Node 22.12.0 → 22.23.5 LTS (machine-level, satisfies Astryx ≥22.13). No `frontend/src` or dependency changes (pause respected). |
 | 2026-12-07 | `21st` CLI installed globally; `21st login` handed to owner (browser callback can't complete from agent session) — run it in a terminal, then `21st whoami` to confirm; MCP wiring after auth. |
@@ -142,10 +146,10 @@
 
 ## Open items
 
-**Blocking:** live AWS work is unavailable — root `.env` is empty, `~/.aws/credentials` `[default]` is inactive, and the access key supplied on 2026-12-09 was rejected by STS, IAM, and S3 as not existing (`InvalidClientTokenId` / `InvalidAccessKeyId`). Deploy and the 100-player run wait on a valid active key (or SSO profile) available locally, not pasted into chat.
+**Blocking:** 100-player/500-player performance verification remains pending because the regional Lambda concurrency quota is 10. A valid local AWS CLI identity is now available; keep credentials local and out of chat/repository files.
 
 1. **Alarm delivery:** replace the example `NotificationEmail` with an owner-controlled alert recipient; CloudWatch alarms currently have no notification actions.
 2. **Load/SLO and quota:** AWS has not yet approved the concurrency increase from 10 to 1,000. After approval, deploy the second-pass fixes, rerun 100–500 player waves and measure publish-to-receive; current submit p95 target is not met.
-3. **Frontend integration:** when the owner lifts the pause, verify the AppSync subscribe key and countdown `/lock-public` call. Do not touch frontend files before then.
+3. **Remaining frontend integration:** AppSync subscribe-key wiring and countdown `/lock-public` call remain unverified; the owner authorized Cognito admin auth and the admin-room theme only, so other frontend changes remain paused.
 4. **Event sequencing:** concurrent transactional submit/join writes can reuse a read-after-write `seq`; use a durable outbox/ordered publisher before claiming lossless delivery.
 5. **Security/recovery decisions:** Cognito MFA is off; DynamoDB PITR and S3 versioning are off. Game rows currently expire after 24 hours.
