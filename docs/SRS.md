@@ -289,6 +289,10 @@ deny; use it for deploy. Account IDs stay redacted in this repo by policy.
    fallback screen-recording.
 6. Rollback: `sam rollback` / previous CloudFront deployment; rooms are ephemeral (TTL 24 h) so no data migration.
 
+### Admin Cognito session behavior
+
+The SPA sends the Cognito ID token to API Gateway because the HTTP API JWT authorizer is configured with the app-client audience. The public app client has no secret. The current tab stores the ID, access, and refresh tokens in `sessionStorage`; it refreshes near expiry and retries one API request after a 401. Sign-out clears browser state and calls Cognito `RevokeToken` for that refresh token. A refresh failure returns the admin to sign-in. The user pool allows only provisioned accounts, enables verified email as the account recovery mechanism, and requires a verified email on each admin account for self-service reset. Recovery responses do not reveal whether a username exists.
+
 ## 14. Risks & fallbacks
 
 | Risk | Mitigation |
@@ -325,4 +329,5 @@ deny; use it for deploy. Account IDs stay redacted in this repo by policy.
 | Service read probes (new) | S3/CFN/DDB/Lambda/AppSync/APIGW/Scheduler/Cognito/Budgets all pass — no SCP deny |
 | Live deploy 2026-12-08 | stack `nimbus-arena-dev` CREATE_COMPLETE (pass 2: CORS on SiteCDN); admin user + play key created; quiz + tug smokes PASS; 10/10 concurrent joins; site 200 on `/`, `/join/:code` |
 | Frontend 2026-12-08 | `typecheck` + `build` clean (3D in lazy chunk, player bundle 260 KB); 390 px + arena screenshots; CDP mock admin flow 0 JS errors; deployed to SiteBucket + invalidated |
+| Cognito admin auth 2026-12-09 | Frontend typecheck/build + SAM validate/build pass; isolated CloudFormation update completed without replacements; verified-email recovery and token revocation settings confirmed live; existing admin account has a verified email; deployed frontend bundle contains the expected client id and reset UI; no owner password/code used for live sign-in test |
 
