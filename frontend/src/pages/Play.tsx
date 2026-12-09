@@ -8,7 +8,9 @@ import { isMockMode } from "../lib/useAdminSnapshot";
 import { mockApi } from "../lib/mock";
 import { awardPull } from "../components/collection/ShelfDrawer";
 import { ShelfDrawer } from "../components/collection/ShelfDrawer";
-import { ArenaScene } from "../components/arena/ArenaScene";
+import { PageHeader } from "../components/site/PageHeader";
+import { DemoBar } from "../components/site/DemoBar";
+import { DemoRecovery } from "../components/site/DemoRecovery";
 import { useNow } from "../lib/useNow";
 import { useRealtime } from "../lib/useRealtime";
 import { CountdownRing } from "../components/player/CountdownRing";
@@ -25,7 +27,6 @@ export function Play() {
   const [picked, setPicked] = useState<Record<string, OptionKey>>({});
   const [reveal, setReveal] = useState<Record<string, OptionKey>>({});
   const [winner, setWinner] = useState("");
-  const [rope, setRope] = useState({ a: 0, b: 0, offset: 0, scorer: "" });
   const [lastTick, setLastTick] = useState(-1);
   const tokenRef = useRef<string | null>(null);
 
@@ -49,10 +50,6 @@ export function Play() {
         setReveal((r) => ({ ...r, [event.qId]: event.correctOption }));
         sfx.lock();
         void refresh();
-      } else if (event.type === "ROPE_UPDATE") {
-        setRope({ a: event.teamAScore, b: event.teamBScore, offset: event.ropeOffset, scorer: event.lastScorerName });
-        sfx.pull();
-        haptics.teamScore();
       } else if (event.type === "GAME_OVER") {
         setWinner(event.winnerText);
         sfx.win();
@@ -124,14 +121,17 @@ export function Play() {
   if (err && !snap) {
     return (
       <main className="wrap-player">
+        <PageHeader code={code} mode="Play" />
         <h2>{code}</h2>
         <p role="alert">{err}</p>
+        <DemoRecovery message={err} />
       </main>
     );
   }
   if (!snap) {
     return (
       <main className="wrap-player">
+        <PageHeader code={code} mode="Play" />
         <h2>{code}</h2>
         <p>Loading…</p>
       </main>
@@ -140,6 +140,8 @@ export function Play() {
 
   return (
     <main className="wrap-player">
+      <PageHeader code={code} mode={snap.gameType === "TUG_OF_WAR" ? "Tug of War" : "Live Quiz"} />
+      <DemoBar context="Can't reach the live backend for live updates" />
       <ScoreBug
         code={code}
         team={snap.team}
@@ -166,8 +168,23 @@ export function Play() {
       {snap.gameType === "TUG_OF_WAR" && snap.status !== "LOBBY" && !winner && (
         <section style={{ marginTop: 12 }}>
           <h2>Pull for your side</h2>
-          <ArenaScene offset={rope.offset} scoreA={rope.a} scoreB={rope.b} winner={null} lastScorer={rope.scorer} />
-          <p>Loudest pulls win — every correct answer drags the rope on every screen.</p>
+          <div className="card">
+            <div className="kv">
+              <span>
+                Your side{" "}
+                {snap.team !== "SOLO" && (
+                  <span className={snap.team === "A" ? "team-a-tag" : "team-b-tag"}>
+                    {snap.team === "A" ? "Heroes" : "Doom"}
+                  </span>
+                )}
+              </span>
+              <span>
+                <strong>{snap.score}</strong> pts · {snap.answeredCount}/{snap.questionCount} answered
+              </span>
+            </div>
+            <p className="muted">Every correct answer scores for your team. Watch the projector for the live rope.</p>
+          </div>
+          <p>Answer every question — each one is worth points for your side.</p>
           {(snap.bank ?? []).map((q, i) => {
             const key = snap.order[i] ?? q.qId;
             const shown = (snap.bank ?? []).find((x) => x.qId === key) ?? q;
@@ -221,6 +238,7 @@ export function Play() {
         </div>
       )}
       {err && <p role="alert">{err}</p>}
+      {err && <DemoRecovery message={err} />}
       <div style={{ marginTop: 12 }}>
         <ShelfDrawer />
       </div>

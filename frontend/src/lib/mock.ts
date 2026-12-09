@@ -279,8 +279,12 @@ export const mockApi = {
 };
 
 export function isMockMode(): boolean {
-  return (
-    (import.meta.env.VITE_MOCK as string | undefined) === "true" ||
-    (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("mock"))
-  );
+  if ((import.meta.env.VITE_MOCK as string | undefined) === "true") return true;
+  if (typeof window === "undefined") return false;
+  try {
+    if (localStorage.getItem("nimbus.demo.v1") === "1") return true;
+  } catch {
+    /* ignore */
+  }
+  return new URLSearchParams(window.location.search).has("mock");
 }
