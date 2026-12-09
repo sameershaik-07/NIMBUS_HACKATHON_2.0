@@ -28,10 +28,15 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 
 | Persona | Device | Auth | Can do |
 |---|---|---|---|
-| **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito email/password (admin-only user pool, CLI-provisioned) | Create rooms, upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen |
+| **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito username/password (admin-only user pool, CLI-provisioned); verified email password recovery | Create rooms, upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen |
 | **Student Player** | Personal smartphone browser (Chrome Android / Safari iOS, 4G/5G/Wi-Fi) | None — joins via QR/link + nickname; receives a secret `playerToken` stored in `localStorage` | Join a team (Tug) or the solo field (Quiz), answer questions with large touch targets, resume after refresh/drop |
 
 ## 4. Core user journeys
+
+### J0 — Admin account access and recovery
+1. Admin signs in with the provisioned Cognito account; first-time temporary passwords require setting a permanent password.
+2. If the password is forgotten, Cognito sends a reset code to the account's verified email; the admin confirms the code and chooses a new password.
+3. The browser keeps the Cognito session for the current tab, refreshes short-lived tokens while the refresh token is valid, and revokes the session on sign-out.
 
 ### J1 — Admin runs a Tug of War round
 1. Admin logs in → creates a Tug room → uploads CSV/JSON bank → sees Room Code + QR on projector.
