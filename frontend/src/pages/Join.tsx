@@ -1,28 +1,69 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowRight, LockKeyhole, RotateCcw } from "lucide-react";
+import type { RoomInfo } from "../../../shared/types";
 import { PageHeader } from "../components/site/PageHeader";
 import { DemoBar } from "../components/site/DemoBar";
 import { DemoRecovery } from "../components/site/DemoRecovery";
-import { FIGHTERS } from "../game/characters";
-import { api, saveToken } from "../lib/api";
+import { Character, TEAMS, TeamAvatar, TeamPickerCard } from "../components/art/Characters";
+import { ApiError, api, loadToken, saveToken } from "../lib/api";
 import { haptics } from "../lib/haptics";
 import { sfx } from "../lib/sounds";
 import { isMockMode } from "../lib/useAdminSnapshot";
 import { mockApi } from "../lib/mock";
 
+type TeamChoice = "A" | "B";
+
 export function Join() {
   const { roomCode = "" } = useParams();
+  const code = roomCode.toUpperCase();
   const nav = useNavigate();
-  const [name, setName] = useState("");
-  const [team, setTeam] = useState<"A" | "B">("A");
-  const [fighter, setFighter] = useState<string>("ember");
+  const [name, setName] = useState(() => {
+    try {
+      return localStorage.getItem("nimbus.nickname") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [team, setTeam] = useState<TeamChoice>("A");
+  const [room, setRoom] = useState<RoomInfo | null>(null);
+  const [roomError, setRoomError] = useState("");
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const existingToken = loadToken(code);
+
+  useEffect(() => {
+    let alive = true;
+    async function loadRoom(): Promise<void> {
+      try {
+        const info = isMockMode() ? mockApi.roomInfo(code) : await api.roomInfo(code);
+        if (alive) setRoom(info);
+      } catch (error) {
+        if (!alive) return;
+        const message = error instanceof Error ? error.message : "";
+        if (message.toLowerCase().includes("room not found")) {
+          setRoomError("That code doesn't match a live room. Check the projector and try again.");
+        } else {
+          // A stack deployed before the room-preview route still accepts joins.
+          setPreviewUnavailable(true);
+        }
+      }
+    }
+    void loadRoom();
+    return () => {
+      alive = false;
+    };
+  }, [code]);
 
   async function join(): Promise<void> {
-    const nick = name.trim();
-    if (!nick) {
-      setErr("Enter a nickname first.");
+    const nickname = name.trim();
+    if (!nickname) {
+      setErr("Pick a nickname first.");
+      return;
+    }
+    if (room && !room.joinable) {
+      setErr("This room has already started. Ask the host for the next one.");
       return;
     }
     setBusy(true);
@@ -30,31 +71,34 @@ export function Join() {
     sfx.tap();
     haptics.tap();
     try {
-      let token: string;
-      if (isMockMode()) {
-        const res = mockApi.join(roomCode, nick, team);
-        token = `MOCK.${roomCode}.${res.playerId}`;
-      } else {
-        const res = await api.join(roomCode, nick, team);
-        token = res.playerToken;
-      }
+      const response = isMockMode()
+        ? mockApi.join(code, nickname, team)
+        : await api.join(code, nickname, team);
       try {
-        localStorage.setItem(`nimbus.${roomCode.toUpperCase()}.fighter`, fighter);
+        localStorage.setItem("nimbus.nickname", nickname);
       } catch {
-        /* ignore */
+        /* nickname just won't prefill */
       }
-      saveToken(roomCode, token);
-      nav(`/play/${roomCode.toUpperCase()}`);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Join failed — try again.");
+      saveToken(code, response.playerToken);
+      nav(`/play/${code}`);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setErr("That room already started. Ask the host to open a new round.");
+      } else {
+        setErr(error instanceof Error ? error.message : "Couldn't join. Try again.");
+      }
       setBusy(false);
     }
   }
 
+  const gameType = room?.gameType ?? null;
+  const showsTeams = gameType !== "LIVE_QUIZ";
+  const closed = room ? !room.joinable : false;
+
   return (
-    <main className="wrap-player">
+    <main className="wrap-player flow-page">
       <PageHeader
-        code={roomCode.toUpperCase()}
+        code={code}
         mode="Join"
         right={
           <Link className="nav-login" to="/">
@@ -62,60 +106,140 @@ export function Join() {
           </Link>
         }
       />
-      <DemoBar context="Can't reach the live backend to join this room" />
-      <p className="section-kicker">Pick a side</p>
-      <h2>Enter the arena</h2>
-      <div className="card" style={{ marginTop: 10 }}>
-        <label htmlFor="nick">Nickname</label>
-        <input
-          id="nick"
-          value={name}
-          onChange={(e) => setName(e.target.value.slice(0, 20))}
-          placeholder="e.g. ropeburn"
-          autoComplete="off"
-          maxLength={20}
-        />
-        <label>If this is a tug of war room, pick a side</label>
-        <div className="opt-grid">
-          <button type="button" className={`opt ${team === "A" ? "opt-picked" : ""}`} onClick={() => setTeam("A")}>
-            <span className="team-a-tag">Heroes</span> Team A
-          </button>
-          <button type="button" className={`opt ${team === "B" ? "opt-picked" : ""}`} onClick={() => setTeam("B")}>
-            <span className="team-b-tag">Doom</span> Team B
-          </button>
+      <DemoBar context="Can't reach the live backend to preview or join this room" />
+
+      <section className="flow-intro">
+        <p className="eyebrow">Room {code}</p>
+        <h1>{gameType === "LIVE_QUIZ" ? "Take your seat." : "Choose your side."}</h1>
+        <p className="lede">
+          {gameType === "LIVE_QUIZ"
+            ? "Everyone plays solo in the quiz. Put your name in and the first question will land here."
+            : "Pick a nickname, then join Rally in red or Scout in blue. You can switch before the host starts."}
+        </p>
+      </section>
+
+      {room && (
+        <section className={`room-banner room-${room.gameType.toLowerCase()}`} aria-label="Room details">
+          <div className="room-banner-main">
+            <span className="room-mode">{room.gameType === "TUG_OF_WAR" ? "Tug of War" : "Live Quiz"}</span>
+            <strong>{room.questionCount} questions</strong>
+            <span>{room.playerCount} already in the room</span>
+          </div>
+          <span className={`room-state ${room.joinable ? "is-open" : "is-closed"}`}>
+            {room.joinable ? "Lobby open" : "Started"}
+          </span>
+        </section>
+      )}
+
+      {roomError && (
+        <div className="notice notice-error" role="alert">
+          <LockKeyhole size={18} aria-hidden="true" />
+          <span>{roomError}</span>
         </div>
-        <p>Quiz rooms ignore the team — everyone plays solo.</p>
-        <label>Pick your fighter</label>
-        <div className="fighter-grid" role="radiogroup" aria-label="Fighter">
-          {FIGHTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              role="radio"
-              aria-checked={fighter === f.id}
-              className={`fighter-pick ${fighter === f.id ? "fighter-pick-on" : ""}`}
-              style={{ ["--fc" as string]: f.color }}
-              onClick={() => {
-                setFighter(f.id);
-                if ((f.side === "heroes" && team !== "A") || (f.side === "doom" && team !== "B")) {
-                  setTeam(f.side === "heroes" ? "A" : "B");
-                }
-              }}
-            >
-              <span className="fighter-swatch" aria-hidden="true" />
-              <span className="fighter-name">{f.name}</span>
-              <span className="fighter-title">{f.title}</span>
-            </button>
-          ))}
+      )}
+      {previewUnavailable && !roomError && (
+        <div className="notice" role="status">
+          Room preview isn&apos;t available right now. You can still join if the lobby is open.
         </div>
-        <div style={{ marginTop: 16 }}>
-          <button className="btn" onClick={() => void join()} disabled={busy}>
-            {busy ? "Joining…" : "Join the battle"}
-          </button>
+      )}
+
+      {existingToken && (
+        <div className="resume-banner">
+          <RotateCcw size={18} aria-hidden="true" />
+          <span>You already have a seat saved on this phone.</span>
+          <Link className="text-link" to={`/play/${code}`}>
+            Resume your seat <ArrowRight size={14} aria-hidden="true" />
+          </Link>
         </div>
-        {err && <p role="alert">{err}</p>}
+      )}
+
+      <form
+        className="join-card panel"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void join();
+        }}
+      >
+        <div className="field">
+          <label htmlFor="nickname">Nickname</label>
+          <input
+            id="nickname"
+            value={name}
+            onChange={(event) => setName(event.target.value.slice(0, 20))}
+            placeholder="What should the room call you?"
+            autoComplete="nickname"
+            maxLength={20}
+            disabled={closed}
+          />
+          <span className="field-hint">Up to 20 characters. Keep it clean enough for the projector.</span>
+        </div>
+
+        {showsTeams && (
+          <fieldset className="team-field" disabled={closed}>
+            <legend>Your side</legend>
+            <div className="team-picker">
+              <TeamPickerCard
+                team="A"
+                selected={team === "A"}
+                count={room?.teamACount}
+                disabled={closed}
+                onPick={() => setTeam("A")}
+              />
+              <TeamPickerCard
+                team="B"
+                selected={team === "B"}
+                count={room?.teamBCount}
+                disabled={closed}
+                onPick={() => setTeam("B")}
+              />
+            </div>
+            <p className="field-hint">
+              Each side holds up to {room?.teamCap ?? 5}. Pick the one that needs you.
+            </p>
+          </fieldset>
+        )}
+
+        {gameType === "LIVE_QUIZ" ? (
+          <div className="join-card-side join-card-solo">
+            <span className="join-card-solo-avatars" aria-hidden="true">
+              <TeamAvatar team="A" size={48} />
+              <TeamAvatar team="B" size={48} />
+            </span>
+            <div>
+              <span className="join-card-side-label">Your seat</span>
+              <strong>Solo quiz</strong>
+              <span>Every answer is yours alone.</span>
+            </div>
+            <Character team="B" pose="idle" className="join-card-mascot" />
+          </div>
+        ) : (
+          <div className="join-card-side">
+            <TeamAvatar team={team} size={62} />
+            <div>
+              <span className="join-card-side-label">Your mascot</span>
+              <strong>{TEAMS[team].mascot}</strong>
+              <span>{TEAMS[team].name}</span>
+            </div>
+            <Character team={team} pose="idle" className="join-card-mascot" />
+          </div>
+        )}
+
+        <button className="btn btn-lg btn-block" type="submit" disabled={busy || closed}>
+          {busy ? "Taking your seat…" : closed ? "Room already started" : "Join the room"}
+          {!busy && !closed && <ArrowRight size={18} aria-hidden="true" />}
+        </button>
+        {closed && (
+          <Link className="text-link join-back" to="/">
+            Back to the home screen
+          </Link>
+        )}
+        {err && <p className="form-error" role="alert">{err}</p>}
         {err && <DemoRecovery message={err} />}
-      </div>
+      </form>
+
+      <p className="flow-footnote">
+        No account, no install. Your seat is saved on this phone so a refresh won&apos;t lose your score.
+      </p>
     </main>
   );
 }

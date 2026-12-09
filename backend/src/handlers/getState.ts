@@ -1,13 +1,19 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import type { OptionKey, PlayerSnapshot, PublicQuestion } from "../../../shared/types.js";
+import {
+  rankQuizPlayers,
+  type OptionKey,
+  type PlayerSnapshot,
+  type PublicQuestion,
+} from "../../../shared/types.js";
 import { pk, skQuestion } from "../lib/dynamo.js";
-import { authPlayer, batchGetItems, getGame } from "../lib/store.js";
+import { authPlayer, batchGetItems, getGame, listPlayers } from "../lib/store.js";
 import { bad, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 
 interface QuestionRow {
   qId: string;
   text: string;
   options: Record<OptionKey, string>;
+  correctOption: OptionKey;
 }
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
@@ -21,27 +27,45 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!game) return notFound("Room not found");
 
   let activeQuestion: PlayerSnapshot["activeQuestion"];
-  if (game.gameType === "LIVE_QUIZ" && game.status === "ACTIVE" && game.currentQuestionIndex >= 0) {
-    const qId = game.questionIds[game.currentQuestionIndex];
+  let lastReveal: PlayerSnapshot["lastReveal"];
+  const currentQId =
+    game.currentQuestionIndex >= 0 ? game.questionIds[game.currentQuestionIndex] : undefined;
+  const needsCurrentRow =
+    game.gameType === "LIVE_QUIZ" &&
+    !!currentQId &&
+    (game.status === "ACTIVE" || game.status === "QUESTION_RESULTS");
+  let currentRow: QuestionRow | undefined;
+  if (needsCurrentRow && currentQId) {
     let rows: QuestionRow[];
     try {
-      rows = await batchGetItems<QuestionRow>([{ PK: pk(gameId), SK: skQuestion(qId) }]);
+      rows = await batchGetItems<QuestionRow>([{ PK: pk(gameId), SK: skQuestion(currentQId) }]);
     } catch (err: unknown) {
       console.error("getState question read failed", err, { gameId });
       return serverError();
     }
-    const full = rows[0];
-    if (!full) return serverError("Question data unavailable");
+    currentRow = rows[0];
+    if (!currentRow) return serverError("Question data unavailable");
+  }
+
+  if (game.gameType === "LIVE_QUIZ" && game.status === "ACTIVE" && currentRow) {
     const now = Date.now();
     const deadlineMs = game.questionDeadlineAt ?? now;
     activeQuestion = {
-      qId,
-      text: full.text,
-      options: full.options,
+      qId: currentRow.qId,
+      text: currentRow.text,
+      options: currentRow.options,
       index: game.currentQuestionIndex,
       deadlineMs,
       remainingMs: Math.max(0, deadlineMs - now),
       timeLimitSec: game.timeLimitSec ?? 60,
+    };
+  } else if (game.gameType === "LIVE_QUIZ" && game.status === "QUESTION_RESULTS" && currentRow) {
+    // Safe post-lock: the question can no longer be answered, so the key may
+    // be shown to players even if they missed the QUESTION_LOCKED broadcast.
+    lastReveal = {
+      qId: currentRow.qId,
+      index: game.currentQuestionIndex,
+      correctOption: currentRow.correctOption,
     };
   }
 
@@ -66,6 +90,34 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     bank = bankRows
       .sort((a, b) => (pos.get(a.qId) ?? 0) - (pos.get(b.qId) ?? 0))
       .map(({ qId, text, options }) => ({ qId, text, options }));
+  }
+
+  let finale: PlayerSnapshot["finale"];
+  if (game.status === "FINISHED") {
+    if (game.gameType === "TUG_OF_WAR") {
+      const winningTeam: "A" | "B" =
+        game.teamAScore !== game.teamBScore
+          ? game.teamAScore > game.teamBScore
+            ? "A"
+            : "B"
+          : game.teamATimeMs <= game.teamBTimeMs
+            ? "A"
+            : "B";
+      finale = {
+        winnerText: `Team ${winningTeam} Wins! (${winningTeam === "A" ? game.teamAScore : game.teamBScore} pts)`,
+        winningTeam,
+      };
+    } else {
+      const rows = await listPlayers<{
+        playerId: string;
+        name: string;
+        score: number;
+        totalTimeMs: number;
+        answeredCount: number;
+      }>(gameId, "playerId, #n, score, totalTimeMs, answeredCount");
+      const top = rankQuizPlayers(rows, game.questionCount, game.timeLimitSec ?? 60)[0];
+      finale = { winnerText: top ? `${top.name} Wins! (${top.score} pts)` : "Game over" };
+    }
   }
 
   const snapshot: PlayerSnapshot = {
@@ -97,7 +149,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
           ? player.order
           : game.questionIds,
     ...(activeQuestion ? { activeQuestion } : {}),
+    ...(lastReveal ? { lastReveal } : {}),
     ...(bank ? { bank } : {}),
+    ...(finale ? { finale } : {}),
     seq: game.seq,
   };
   return ok(snapshot);
