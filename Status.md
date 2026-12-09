@@ -30,7 +30,7 @@
 | 7 | `backend/src/lib/events.ts` | SigV4 imports and credential provider fixed |
 | 8 | `backend/src/handlers/submit.ts` | Replaced bad `@ts-expect-error` with typed narrowing |
 | 9 | `backend/template.yaml` | `Arch` → `Architectures`; API key moved to CLI creation |
-| 10 | `.github/workflows/pr-check.yml` | Install `shared` before `backend`; enforce conventional PR titles |
+| 10 | `.github/workflows/pr-check.yml` | Install `shared` before `backend`; enforce conventional PR titles with read-only pull-request token permission |
 
 ## Audit hardening (2026-12-08, full file re-read)
 
