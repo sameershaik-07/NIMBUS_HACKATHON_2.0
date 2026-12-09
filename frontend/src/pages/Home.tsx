@@ -1,20 +1,31 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Gamepad2,
-  QrCode,
-  Smartphone,
-  Users,
-  Zap,
-} from "lucide-react";
-import { Brand, SiteNav } from "../components/site/SiteNav";
+import { ArrowRight, ArrowUpRight, QrCode, Smartphone, Trophy, Users, Zap } from "lucide-react";
+import { SiteNav } from "../components/site/SiteNav";
 import { DemoBar } from "../components/site/DemoBar";
-import { LottieArt } from "../components/site/LottieArt";
-import { FIGHTERS } from "../game/characters";
+import { Brand } from "../components/site/Brand";
+import { Character, Rope, TEAMS, TeamAvatar } from "../components/art/Characters";
 
-const MARQUEE = ["Play", "Pull", "Answer", "Win", "Repeat"];
+const STEPS = [
+  {
+    n: "01",
+    icon: Trophy,
+    title: "The host opens a room",
+    copy: "Pick Tug of War or Live Quiz, load a question bank, and put the projector on the wall. The server keeps time and score.",
+  },
+  {
+    n: "02",
+    icon: QrCode,
+    title: "Everyone scans the code",
+    copy: "Six characters, no app store. Players choose a nickname, pick a side for the rope, and land in the lobby in seconds.",
+  },
+  {
+    n: "03",
+    icon: Smartphone,
+    title: "The hall plays together",
+    copy: "Answers land on every phone at once. Correct pulls move the rope on the projector; the room sees the result together.",
+  },
+];
 
 export function Home() {
   const [code, setCode] = useState("");
@@ -22,180 +33,183 @@ export function Home() {
 
   useEffect(() => {
     if (!window.location.hash) return;
-    const id = window.location.hash.slice(1);
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
   const clean = code.trim().toUpperCase();
-  const valid = clean.length === 6;
+  const valid = /^[A-Z2-9]{6}$/.test(clean);
 
   return (
     <div className="home">
       <SiteNav />
       <div className="demo-dock">
-        <DemoBar context="The live backend can't be reached from this browser" />
+        <DemoBar context="The live arena can't be reached from this browser" />
       </div>
 
       <main>
-        <section className="home-hero" id="join">
-          <div className="mesh" aria-hidden="true">
-            <span className="mesh-blob one" />
-            <span className="mesh-blob two" />
-            <span className="mesh-blob three" />
-          </div>
-
-          <div className="home-hero-inner">
+        <section className="hero" id="join">
+          <div className="shell hero-inner">
             <div className="hero-copy">
-              <span className="hero-kicker">
-                <span className="hero-kicker-dot" aria-hidden="true" />
-                Campus party game · live on every screen
-              </span>
-
+              <p className="hero-kicker">
+                <span aria-hidden="true" /> The campus matchday, in your pocket
+              </p>
               <h1 className="hero-title">
-                <span className="line">Tug. Quiz.</span>
-                <span className="line">
-                  Glory.
-                  <img className="star-after" src="/discord/star-lg.svg" alt="" aria-hidden="true" />
-                </span>
+                Tug. Quiz.
+                <span className="hero-title-accent">Glory.</span>
               </h1>
-
-              <p className="hero-sub">
-                Two campus games, one projector, and every phone in the room. Pull the rope or buzz in
-                before the clock — the arena runs itself.
+              <p className="lede hero-lede">
+                Two games, one six-character code, and every phone in the hall pulling together.
+                No downloads. No accounts. Just a room full of people and a scoreboard.
               </p>
 
               <form
-                className="hero-join"
-                onSubmit={(e) => {
-                  e.preventDefault();
+                className="join-ticket ticket"
+                onSubmit={(event) => {
+                  event.preventDefault();
                   if (valid) nav(`/join/${clean}`);
                 }}
               >
-                <div className="hero-join-field">
-                  <label htmlFor="room">Room code</label>
+                <div className="join-ticket-field">
+                  <label htmlFor="room-code">Room code</label>
                   <input
-                    id="room"
+                    id="room-code"
                     value={code}
-                    onChange={(e) =>
-                      setCode(e.target.value.toUpperCase().replace(/[^A-Z2-9]/g, "").slice(0, 6))
+                    onChange={(event) =>
+                      setCode(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, "").slice(0, 6))
                     }
-                    placeholder="ABC123"
+                    placeholder="ABC234"
                     autoComplete="off"
-                    inputMode="text"
+                    autoCapitalize="characters"
+                    spellCheck={false}
                     maxLength={6}
-                    aria-describedby="room-hint"
+                    aria-describedby="room-code-hint"
                   />
                 </div>
-                <button className="btn" type="submit" disabled={!valid}>
-                  Join the arena
-                  <ArrowRight size={18} aria-hidden="true" />
+                <button className="btn btn-lg" type="submit" disabled={!valid}>
+                  Take your seat
+                  <ArrowRight size={19} aria-hidden="true" />
                 </button>
               </form>
-
-              <p className="hero-hint" id="room-hint">
-                Six characters from your host. No app, no account.
+              <p className="hero-hint" id="room-code-hint">
+                The code is on the projector. Six characters, letters and numbers, no spaces.
               </p>
 
-              <div className="hero-links">
-                <Link to="/admin">
-                  Host the projector <ArrowUpRight size={14} aria-hidden="true" />
+              <div className="hero-actions">
+                <Link to="/admin" className="text-link">
+                  Hosting? Open the projector console <ArrowUpRight size={15} aria-hidden="true" />
                 </Link>
-                <span className="dot" aria-hidden="true" />
-                <a href="#games">See the games</a>
-                <span className="dot" aria-hidden="true" />
-                <span>{FIGHTERS.length} fighters · 2 modes</span>
+                <a href="#games" className="text-link">
+                  See the two games
+                </a>
               </div>
             </div>
 
-            <div className="hero-art" aria-hidden="true">
-              <span className="hero-art-glow" />
-              <span className="hero-art-ring" />
-              <img className="hero-star s1" src="/discord/star-lg.svg" alt="" />
-              <img className="hero-star s2" src="/discord/star-sm.svg" alt="" />
-              <img className="hero-star s3" src="/discord/star-md.svg" alt="" />
-              <img className="hero-star s4" src="/discord/star-lg.svg" alt="" />
-
-              <div className="hero-eyes">
-                <LottieArt src="/discord/lottie/eyes.json" />
+            <div className="hero-stage" aria-label="Rally and Scout pulling a rope">
+              <div className="hero-stage-wordmark">
+                <img src="/tow.png" alt="Tug of War" />
               </div>
-
-              <img
-                className="hero-art-character"
-                src="/discord/art/hero-character.webp"
-                alt=""
-              />
-
-              <div className="hero-sticker wumpus">
-                <img src="/discord/art/party-wumpus.gif" alt="" />
+              <div className="hero-pull-scene">
+                <Character team="A" pose="pull" className="hero-character hero-character-a" eager />
+                <div className="hero-rope-wrap">
+                  <Rope className="hero-rope" />
+                  <span className="hero-knot" aria-hidden="true" />
+                </div>
+                <Character team="B" pose="pull" className="hero-character hero-character-b" eager />
               </div>
-
-              <div className="hero-clyde">
-                <LottieArt src="/discord/lottie/clyde.json" />
+              <div className="hero-stage-footer">
+                <span className="hero-stage-team hero-stage-team-a">
+                  <TeamAvatar team="A" size={30} /> {TEAMS.A.name}
+                </span>
+                <span className="hero-stage-versus">versus</span>
+                <span className="hero-stage-team hero-stage-team-b">
+                  <TeamAvatar team="B" size={30} /> {TEAMS.B.name}
+                </span>
               </div>
             </div>
+          </div>
+
+          <div className="hero-strip" aria-hidden="true">
+            <span>Pull</span>
+            <i />
+            <span>Answer</span>
+            <i />
+            <span>Win</span>
+            <i />
+            <span>Repeat</span>
           </div>
         </section>
 
-        <div className="marquee-band" aria-hidden="true">
-          <div className="marquee-track">
-            {[0, 1].map((copy) => (
-              <div className="marquee-content" key={copy}>
-                {MARQUEE.map((word) => (
-                  <span className="marquee-word" key={`${copy}-${word}`}>
-                    {word}
-                    <img src="/discord/star-sm.svg" alt="" />
-                  </span>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <section className="home-section" id="games">
-          <div className="home-section-inner">
+        <section className="section games-section" id="games">
+          <div className="shell">
             <div className="section-head">
-              <div className="section-head-copy">
-                <p className="section-kicker">Two ways to ruin a lecture hall</p>
-                <h2 className="section-title">Pick your chaos</h2>
+              <div>
+                <p className="eyebrow">Two ways to wake up a lecture hall</p>
+                <h2>Pick the room&apos;s game.</h2>
               </div>
               <p className="section-lede">
-                The same room code runs both games. Start with a rope pull, switch to quiz rounds, or
-                hand the projector to a friend.
+                Both games use the same room code and the same phone. The host can switch modes
+                between rounds without asking anyone to install anything.
               </p>
             </div>
 
             <div className="game-grid">
               <article className="game-card game-card-tug">
-                <img className="game-card-art" src="/discord/art/wumpus.webp" alt="" />
+                <div className="game-card-visual">
+                  <Character team="A" pose="pull" className="game-card-character is-a" />
+                  <Rope className="game-card-rope" />
+                  <Character team="B" pose="pull" className="game-card-character is-b" />
+                </div>
                 <div className="game-card-body">
                   <span className="game-card-tag">
-                    <Users size={12} aria-hidden="true" /> Teams of 5
+                    <Users size={13} aria-hidden="true" /> Teams · up to 5 v 5
                   </span>
-                  <h3 className="game-card-title">Tug of War</h3>
+                  <h3>Tug of War</h3>
                   <p>
-                    Two crews, one rope. Every correct answer drags it closer to your side — the whole
-                    room watches the line move in real time.
+                    Every correct answer pulls the rope toward your side. The projector shows the
+                    live line, the room sees every surge, and the last pull decides it.
                   </p>
-                  <Link className="btn" to="/admin">
-                    Host a pull <ArrowUpRight size={16} aria-hidden="true" />
+                  <ul className="game-card-points">
+                    <li>Answer at your own pace</li>
+                    <li>Live rope on the host screen</li>
+                    <li>Ties broken by team answer time</li>
+                  </ul>
+                  <Link className="text-link" to="/admin">
+                    Host a rope pull <ArrowUpRight size={15} aria-hidden="true" />
                   </Link>
                 </div>
               </article>
 
               <article className="game-card game-card-quiz">
-                <img className="game-card-art" src="/discord/art/quests.webp" alt="" />
+                <div className="game-card-visual">
+                  <Character team="B" pose="idle" className="game-card-character is-b" />
+                  <div className="game-card-quiz-mock" aria-hidden="true">
+                    <span>Q3 / 8</span>
+                    <strong>Which AWS service publishes the events?</strong>
+                    <div>
+                      <b>A</b> Lambda
+                      <b>B</b> S3
+                      <b>C</b> AppSync
+                      <b>D</b> IAM
+                    </div>
+                  </div>
+                </div>
                 <div className="game-card-body">
                   <span className="game-card-tag">
-                    <Zap size={12} aria-hidden="true" /> Solo · speed scored
+                    <Zap size={13} aria-hidden="true" /> Solo · speed scored
                   </span>
-                  <h3 className="game-card-title">Live Quiz</h3>
+                  <h3>Live Quiz</h3>
                   <p>
-                    Questions land on every phone at once. Answer fast, climb the board, and watch the
-                    reveal hit the projector together.
+                    Questions land on every phone at the same moment. Fast, correct answers climb
+                    the board; the reveal lands on the projector before the next one is pushed.
                   </p>
-                  <Link className="btn" to="/admin">
-                    Host a quiz <ArrowUpRight size={16} aria-hidden="true" />
+                  <ul className="game-card-points">
+                    <li>Server-timed countdowns</li>
+                    <li>Answer key hidden until lock</li>
+                    <li>Top 50 leaderboard on the host screen</li>
+                  </ul>
+                  <Link className="text-link" to="/admin">
+                    Host a quiz <ArrowUpRight size={15} aria-hidden="true" />
                   </Link>
                 </div>
               </article>
@@ -203,142 +217,111 @@ export function Home() {
           </div>
         </section>
 
-        <section className="home-section" id="how">
-          <div className="home-section-inner">
+        <section className="section how-section" id="how">
+          <div className="shell">
             <div className="section-head">
-              <div className="section-head-copy">
-                <p className="section-kicker">Three taps to showtime</p>
-                <h2 className="section-title">From code to chaos</h2>
+              <div>
+                <p className="eyebrow">From code to chaos</p>
+                <h2>Three steps. One room.</h2>
               </div>
               <p className="section-lede">
-                No installs, no accounts for players. The host does the setup once; everyone else
-                just types six characters.
+                The host does the setup once. Players only need a browser and a thumb. The arena
+                handles the rest: joins, timers, scoring, and the final board.
               </p>
             </div>
 
-            <div className="steps-grid">
-              <article className="step-card">
-                <span className="step-num">01</span>
-                <span className="step-icon">
-                  <Gamepad2 size={22} aria-hidden="true" />
-                </span>
-                <h3>Create a room</h3>
-                <p>
-                  Sign in to the admin console, pick Tug of War or Live Quiz, and load a question
-                  bank. Presets are ready if you are in a hurry.
-                </p>
-              </article>
+            <ol className="steps-grid">
+              {STEPS.map((step) => (
+                <li key={step.n} className="step-card">
+                  <span className="step-num">{step.n}</span>
+                  <span className="step-icon">
+                    <step.icon size={22} aria-hidden="true" />
+                  </span>
+                  <h3>{step.title}</h3>
+                  <p>{step.copy}</p>
+                </li>
+              ))}
+            </ol>
 
-              <article className="step-card">
-                <span className="step-num">02</span>
-                <span className="step-icon">
-                  <QrCode size={22} aria-hidden="true" />
-                </span>
-                <h3>Share the code</h3>
-                <p>
-                  The projector shows a QR code and the six-character room code. Players scan or type
-                  it — no app store detour.
-                </p>
-              </article>
-
-              <article className="step-card">
-                <span className="step-num">03</span>
-                <span className="step-icon">
-                  <Smartphone size={22} aria-hidden="true" />
-                </span>
-                <h3>Play on your phone</h3>
-                <p>
-                  Tap an answer, watch the rope shift, and see the leaderboard land. Big targets, one
-                  thumb, zero horizontal scrolling.
-                </p>
-              </article>
+            <div className="proof-strip">
+              <div>
+                <strong>2</strong>
+                <span>games, one code</span>
+              </div>
+              <div>
+                <strong>5 v 5</strong>
+                <span>max rope teams</span>
+              </div>
+              <div>
+                <strong>0</strong>
+                <span>downloads for players</span>
+              </div>
+              <div>
+                <strong>1</strong>
+                <span>thumb is enough</span>
+              </div>
             </div>
           </div>
         </section>
 
-        <section className="home-section" aria-label="Arena by the numbers">
-          <div className="home-section-inner stats-grid">
-            <div className="stat-card">
-              <span className="stat-value">{FIGHTERS.length}</span>
-              <span className="stat-label">Original fighters, five per side, each with a shelf card.</span>
-            </div>
-            <div className="stat-card">
-              <span className="stat-value">2</span>
-              <span className="stat-label">Games behind one room code — rope pull or live quiz.</span>
-            </div>
-            <div className="stat-card">
-              <span className="stat-value">5v5</span>
-              <span className="stat-label">Max players per rope team. Phones in, excuses out.</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="home-section">
-          <div className="home-section-inner">
-            <div className="cta-band">
-              <img className="cta-art left" src="/discord/art/nelly.webp" alt="" aria-hidden="true" />
-              <img className="cta-art right" src="/discord/art/clyde-cube.webp" alt="" aria-hidden="true" />
-              <img className="cta-star a" src="/discord/star-lg.svg" alt="" aria-hidden="true" />
-              <img className="cta-star b" src="/discord/star-sm.svg" alt="" aria-hidden="true" />
-              <h2>Your crew is waiting.</h2>
-              <p>Spin up a room, share the code, and let the arena do the rest.</p>
-              <div className="cta-actions">
-                <Link className="btn" to="/admin">
-                  Host a room <ArrowRight size={17} aria-hidden="true" />
-                </Link>
-                <a className="btn btn-secondary" href="#join">
-                  Join with a code
-                </a>
+        <section className="section cta-section">
+          <div className="shell">
+            <div className="cta-panel">
+              <div className="cta-mascots" aria-hidden="true">
+                <Character team="A" pose="idle" className="cta-character is-a" />
+                <Character team="B" pose="idle" className="cta-character is-b" />
+              </div>
+              <div className="cta-copy">
+                <p className="eyebrow">The room is waiting</p>
+                <h2>Your crew is already arguing about the rope.</h2>
+                <p>
+                  Open the host console, load a bank, and put the code on the projector. The first
+                  player will be in before you finish explaining the rules.
+                </p>
+                <div className="cta-actions">
+                  <Link className="btn btn-lg" to="/admin">
+                    Host a room <ArrowRight size={18} aria-hidden="true" />
+                  </Link>
+                  <a className="btn btn-secondary btn-lg" href="#join">
+                    Join with a code
+                  </a>
+                </div>
               </div>
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="site-footer" id="about">
-        <div className="footer-inner">
-          <div className="footer-top">
-            <div className="footer-brand">
-              <Brand />
-              <p>
-                Two campus games, one shared arena. Built serverless for NIMBUS Buildathon 2.0 —
-                projector on the wall, phones in every hand.
-              </p>
-            </div>
-
-            <div className="footer-col">
-              <h3>Play</h3>
-              <a href="#games">Tug of War</a>
-              <a href="#games">Live Quiz</a>
-              <a href="#how">How it works</a>
-              <a href="#join">Join a room</a>
-            </div>
-
-            <div className="footer-col">
-              <h3>Host</h3>
-              <Link to="/admin">Admin console</Link>
-              <a href="#how">Room setup</a>
-              <a href="#how">Projector view</a>
-              <a href="#how">Question bank</a>
-            </div>
-
-            <div className="footer-col">
-              <h3>More</h3>
-              <a href="#about">About NIMBUS</a>
-              <a href="#games">The collection</a>
-              <a href="#how">Scoring</a>
-              <a href="#join">Room codes</a>
-            </div>
+      <footer className="site-footer">
+        <div className="shell footer-inner">
+          <div className="footer-brand">
+            <Brand />
+            <p>
+              Two campus games, one shared arena. Built serverless for NIMBUS Buildathon 2.0 —
+              projector on the wall, phones in every hand.
+            </p>
           </div>
-
-          <div className="footer-wordmark" aria-hidden="true">
-            NIMBUS
+          <div className="footer-col">
+            <h3>Play</h3>
+            <a href="#games">Tug of War</a>
+            <a href="#games">Live Quiz</a>
+            <a href="#how">How it works</a>
+            <a href="#join">Join a room</a>
           </div>
-
-          <div className="footer-bottom">
-            <span>Built for NIMBUS Buildathon 2.0 · Serverless, realtime, campus-ready.</span>
-            <span>Visual language inspired by Discord&apos;s marketing site.</span>
+          <div className="footer-col">
+            <h3>Host</h3>
+            <Link to="/admin">Admin console</Link>
+            <a href="#how">Room setup</a>
+            <a href="#join">Player join</a>
           </div>
+          <div className="footer-col footer-note">
+            <h3>Under the hood</h3>
+            <p>API Gateway, Lambda, DynamoDB, and AppSync Events. Broadcast-only realtime; players never publish.</p>
+          </div>
+        </div>
+        <div className="shell footer-bottom">
+          <span>NIMBUS Arena · Buildathon 2.0</span>
+          <span>Rally and Scout are original mascots.</span>
         </div>
       </footer>
     </div>

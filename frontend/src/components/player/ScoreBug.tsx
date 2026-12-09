@@ -1,4 +1,6 @@
 import type { Team } from "../../../../shared/types";
+import { TEAMS, TeamAvatar, TeamTag } from "../art/Characters";
+import type { LiveStatus } from "../../lib/events";
 
 interface Props {
   code: string;
@@ -6,32 +8,48 @@ interface Props {
   score: number;
   answered: number;
   total: number;
-  live: boolean;
+  status: LiveStatus;
 }
 
-export function ScoreBug({ code, team, score, answered, total, live }: Props) {
+const STATUS_COPY: Record<LiveStatus, string> = {
+  connecting: "Connecting",
+  live: "Live",
+  reconnecting: "Reconnecting",
+  offline: "Updating",
+};
+
+export function ScoreBug({ code, team, score, answered, total, status }: Props) {
   return (
-    <div>
-      <div className="kv">
-        <span>
-          {code}
-          {team !== "SOLO" && (
-            <>
-              {" · "}
-              <span className={team === "A" ? "team-a-tag" : "team-b-tag"}>
-                {team === "A" ? "Heroes" : "Doom"}
-              </span>
-            </>
-          )}
-        </span>
-        <span>{live ? "live" : "connecting…"}</span>
+    <section className="score-bug" aria-label="Your score">
+      <div className="score-bug-team">
+        {team === "SOLO" ? (
+          <span className="score-bug-solo">Solo seat</span>
+        ) : (
+          <>
+            <TeamAvatar team={team} size={48} />
+            <div>
+              <span className="score-bug-label">Your side</span>
+              <TeamTag team={team}>{TEAMS[team].name}</TeamTag>
+            </div>
+          </>
+        )}
       </div>
-      <div className="kv">
-        <span>Score {score}</span>
-        <span>
-          {answered}/{total} answered
-        </span>
+      <div className="score-bug-stats">
+        <div>
+          <strong>{score}</strong>
+          <span>points</span>
+        </div>
+        <div>
+          <strong>
+            {answered}/{total}
+          </strong>
+          <span>answered</span>
+        </div>
       </div>
-    </div>
+      <span className={`live-pill live-${status}`} title={`Room ${code}`}>
+        <span className="live-dot" aria-hidden="true" />
+        {STATUS_COPY[status]}
+      </span>
+    </section>
   );
 }

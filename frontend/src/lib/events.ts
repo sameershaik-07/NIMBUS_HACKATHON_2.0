@@ -1,14 +1,13 @@
 import type { AdminEvent, PlayEvent } from "../../../shared/types";
-
-const REALTIME = (import.meta.env.VITE_EVENT_REALTIME as string | undefined) ?? "";
-const HTTP_DOMAIN = (import.meta.env.VITE_EVENT_HTTP as string | undefined) ?? "";
-const API_KEY = (import.meta.env.VITE_EVENT_API_KEY as string | undefined) ?? "";
+import { EVENT_API_KEY, EVENT_HTTP, EVENT_REALTIME, isRealtimeConfigured } from "./config";
 
 export type ChannelEvent = {
   seq: number;
   ts: number;
   event: PlayEvent | AdminEvent;
 };
+
+export type LiveStatus = "connecting" | "live" | "reconnecting" | "offline";
 
 export interface SubscribeOpts {
   channel: "play" | "admin";
@@ -20,22 +19,7 @@ export interface SubscribeOpts {
   onEvent: (e: ChannelEvent) => void;
   /** Called on reconnect — caller must re-GET /state to close the gap. */
   onGap?: () => void;
-  onStatus?: (s: "connecting" | "live" | "reconnecting") => void;
-}
-
-function b64url(obj: unknown): string {
-  return btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function authFor(jwt?: string): Record<string, string> {
-  const host = { host: HTTP_DOMAIN };
-  if (jwt) return { ...host, Authorization: jwt };
-  return { ...host, "x-api-key": API_KEY };
-}
-
-function opAuth(jwt?: string): Record<string, string> {
-  if (jwt) return { Authorization: jwt };
-  return { "x-api-key": API_KEY };
+  onStatus?: (s: LiveStatus) => void;
 }
 
 interface WireMsg {
@@ -43,16 +27,47 @@ interface WireMsg {
   id?: string;
   event?: unknown;
   connectionTimeoutMs?: number;
+  errors?: { errorType?: string; errorCode?: number; message?: string }[];
+}
+
+function b64url(obj: unknown): string {
+  return btoa(JSON.stringify(obj)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function authFor(jwt?: string): Record<string, string> {
+  const host = { host: EVENT_HTTP };
+  if (jwt) return { ...host, Authorization: jwt };
+  return { ...host, "x-api-key": EVENT_API_KEY };
+}
+
+function opAuth(jwt?: string): Record<string, string> {
+  if (jwt) return { Authorization: jwt };
+  return { "x-api-key": EVENT_API_KEY };
+}
+
+/** An auth failure will not heal by retrying; polling takes over instead. */
+function isAuthFailure(msg: WireMsg): boolean {
+  const errors = msg.errors ?? [];
+  return errors.some((e) => e.errorType === "UnauthorizedException" || e.errorCode === 401);
 }
 
 /**
  * Subscribe-only AppSync Events client.
- * Flow: GET /state first (caller), subscribe, apply only seq > fromSeq,
+ * Flow: GET /state first (caller), subscribe, apply only seq > snapshot.seq,
  * re-GET /state on every reconnect. Never publishes.
  */
 export function subscribe(opts: SubscribeOpts): () => void {
   const channelPath = `/${opts.channel}/${opts.gameId.toUpperCase()}`;
+  const canAuth = opts.channel === "play" ? EVENT_API_KEY.length > 0 || !!opts.jwt : !!opts.jwt;
+  if (!isRealtimeConfigured() || !canAuth) {
+    // The app stays fully usable through snapshot polling. Do this async so
+    // callers can install their state setters before the callback runs.
+    queueMicrotask(() => opts.onStatus?.("offline"));
+    return () => undefined;
+  }
+
   let dead = false;
+  let fatal = false;
   let ws: WebSocket | null = null;
   let maxSeq = opts.fromSeq;
   let kaTimer: ReturnType<typeof setTimeout> | null = null;
@@ -60,7 +75,7 @@ export function subscribe(opts: SubscribeOpts): () => void {
   let everLive = false;
   const subId = `sub-${Math.random().toString(36).slice(2, 10)}`;
 
-  const status = (s: "connecting" | "live" | "reconnecting") => opts.onStatus?.(s);
+  const status = (s: LiveStatus) => opts.onStatus?.(s);
 
   function armKaWatchdog(timeoutMs: number): void {
     if (kaTimer) clearTimeout(kaTimer);
@@ -96,12 +111,12 @@ export function subscribe(opts: SubscribeOpts): () => void {
   }
 
   function connect(): void {
-    if (dead) return;
+    if (dead || fatal) return;
     status(everLive ? "reconnecting" : "connecting");
     const proto = `header-${b64url(authFor(opts.jwt))}`;
     let sock: WebSocket;
     try {
-      sock = new WebSocket(`wss://${REALTIME}/event/realtime`, ["aws-appsync-event-ws", proto]);
+      sock = new WebSocket(`wss://${EVENT_REALTIME}/event/realtime`, ["aws-appsync-event-ws", proto]);
     } catch {
       scheduleReconnect();
       return;
@@ -114,10 +129,9 @@ export function subscribe(opts: SubscribeOpts): () => void {
       } catch {
         /* handled by onclose */
       }
-    }, 10000);
+    }, 10_000);
 
     sock.onopen = () => {
-      // Optional per protocol; wait for ack when the server sends one.
       sock.send(JSON.stringify({ type: "connection_init" }));
       sock.send(
         JSON.stringify({
@@ -138,11 +152,11 @@ export function subscribe(opts: SubscribeOpts): () => void {
       }
       if (msg.type === "connection_ack") {
         clearTimeout(openTimer);
-        armKaWatchdog(typeof msg.connectionTimeoutMs === "number" ? msg.connectionTimeoutMs : 300000);
+        armKaWatchdog(typeof msg.connectionTimeoutMs === "number" ? msg.connectionTimeoutMs : 300_000);
         return;
       }
       if (msg.type === "ka") {
-        armKaWatchdog(300000);
+        armKaWatchdog(300_000);
         return;
       }
       if (msg.type === "subscribe_success" && msg.id === subId) {
@@ -158,8 +172,19 @@ export function subscribe(opts: SubscribeOpts): () => void {
         return;
       }
       if (msg.type === "data" && !msg.id) {
-        // Single-subscription fallback: accept channel data without id.
         handleData(msg.event);
+        return;
+      }
+      if (msg.type === "connection_error" || msg.type === "error") {
+        if (isAuthFailure(msg)) {
+          fatal = true;
+          status("offline");
+          try {
+            sock.close();
+          } catch {
+            /* already closed */
+          }
+        }
       }
     };
 
@@ -178,13 +203,12 @@ export function subscribe(opts: SubscribeOpts): () => void {
   }
 
   function scheduleReconnect(): void {
-    if (dead) return;
+    if (dead || fatal) return;
     status("reconnecting");
-    // Full jitter on exponential backoff; playable again in well under 2 s on flaps.
-    const delay = Math.min(15000, backoff * (0.5 + Math.random()));
-    backoff = Math.min(15000, backoff * 2);
+    const delay = Math.min(15_000, backoff * (0.5 + Math.random()));
+    backoff = Math.min(15_000, backoff * 2);
     setTimeout(() => {
-      if (!dead) {
+      if (!dead && !fatal) {
         opts.onGap?.();
         connect();
       }
@@ -204,8 +228,8 @@ export function subscribe(opts: SubscribeOpts): () => void {
   };
 }
 
-export function isRealtimeConfigured(): boolean {
-  return REALTIME.length > 0 && HTTP_DOMAIN.length > 0;
+export function isSocketConfigured(): boolean {
+  return isRealtimeConfigured() && EVENT_HTTP.length > 0 && EVENT_REALTIME.length > 0;
 }
 
 /** Countdown source of truth: server deadline minus local clock. Never a client duration. */

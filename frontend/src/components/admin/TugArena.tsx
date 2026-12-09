@@ -1,8 +1,5 @@
-import { Component, Suspense, lazy, type ReactNode } from "react";
-
-const LazyArena = lazy(() =>
-  import("./TugArena3D").then((m) => ({ default: m.TugArena3D })).catch(() => ({ default: Fallback })),
-);
+import type { CSSProperties } from "react";
+import { Character, Rope } from "../art/Characters";
 
 interface Props {
   offset: number;
@@ -10,52 +7,67 @@ interface Props {
   scoreB: number;
   winner: "A" | "B" | null;
   lastScorer: string;
-}
-
-/** 2D fallback: same numbers, no WebGL. */
-export function RopeFallback({ offset, scoreA, scoreB }: { offset: number; scoreA: number; scoreB: number }) {
-  const pct = 50 + offset / 2;
-  return (
-    <div>
-      <div style={{ position: "relative", height: 26, background: "var(--paper-dim)", borderRadius: 13, overflow: "hidden" }}>
-        <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct}%`, background: "var(--team-b)" }} />
-        <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 3, background: "#fff" }} />
-      </div>
-      <div className="kv">
-        <span>
-          <span className="team-a-tag">A {scoreA}</span> vs <span className="team-b-tag">B {scoreB}</span>
-        </span>
-        <span>offset {Math.round(offset)}</span>
-      </div>
-    </div>
-  );
-}
-
-function Fallback(props: Props) {
-  return <RopeFallback offset={props.offset} scoreA={props.scoreA} scoreB={props.scoreB} />;
-}
-
-class ArenaErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-  render(): ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
+  lastScorerTeam?: "A" | "B";
 }
 
 /**
- * Code-split boundary: three.js only loads on the admin arena route.
- * Player routes never import this file (gated by grep, not by bundler hope).
+ * Admin projector arena. Built from the supplied mascot art and rope; never
+ * imported by a player route. `offset` is the server rope value (-100…100,
+ * positive pulls toward Team B).
  */
-export function TugArena(props: Props) {
-  const fallback = <RopeFallback offset={props.offset} scoreA={props.scoreA} scoreB={props.scoreB} />;
+export function TugArena({ offset, scoreA, scoreB, winner, lastScorer, lastScorerTeam }: Props) {
+  const clamped = Math.max(-100, Math.min(100, offset));
+  const poseFor = (team: "A" | "B") => {
+    if (!winner) return clamped === 0 ? "idle" : clamped > 0 === (team === "B") ? "pull" : "idle";
+    return winner === team ? "win" : "lose";
+  };
+  const knotLeft = `${50 + clamped / 2}%`;
+  const style = { "--rope-offset": `${clamped}` } as CSSProperties;
+
   return (
-    <ArenaErrorBoundary fallback={fallback}>
-      <Suspense fallback={fallback}>
-        <LazyArena {...props} />
-      </Suspense>
-    </ArenaErrorBoundary>
+    <div className={`tug-arena ${winner ? "is-decided" : ""}`} style={style}>
+      <div className="tug-crowd" aria-hidden="true">
+        {Array.from({ length: 18 }, (_, i) => (
+          <span key={i} />
+        ))}
+      </div>
+      <div className="tug-stage">
+        <div className="tug-team tug-team-a">
+          <div className="tug-scoreline">
+            <span className="tug-dot" aria-hidden="true" />
+            Team A
+          </div>
+          <Character team="A" pose={poseFor("A")} className="tug-character" eager />
+          <div className="tug-points">{scoreA}</div>
+        </div>
+
+        <div className="tug-rope" aria-hidden="true">
+          <Rope className="tug-rope-art" />
+          <span className="tug-knot" style={{ left: knotLeft }} />
+          <span className="tug-mark tug-mark-left" />
+          <span className="tug-mark tug-mark-right" />
+        </div>
+
+        <div className="tug-team tug-team-b">
+          <div className="tug-scoreline">
+            <span className="tug-dot" aria-hidden="true" />
+            Team B
+          </div>
+          <Character team="B" pose={poseFor("B")} className="tug-character" eager />
+          <div className="tug-points">{scoreB}</div>
+        </div>
+      </div>
+
+      <div className="tug-footer">
+        <span className="tug-last">
+          {winner
+            ? `Team ${winner} takes the rope`
+            : lastScorer
+              ? `${lastScorer}${lastScorerTeam ? ` (Team ${lastScorerTeam})` : ""} pulled last`
+              : "Every correct answer pulls the rope"}
+        </span>
+        <span className="tug-tugline">Rope {Math.round(clamped)}</span>
+      </div>
+    </div>
   );
 }

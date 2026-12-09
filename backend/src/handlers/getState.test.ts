@@ -4,12 +4,14 @@ const store = vi.hoisted(() => ({
   authPlayer: vi.fn(),
   getGame: vi.fn(),
   batchGetItems: vi.fn(),
+  listPlayers: vi.fn(),
 }));
 
 vi.mock("../lib/store.js", () => ({
   authPlayer: store.authPlayer,
   getGame: store.getGame,
   batchGetItems: store.batchGetItems,
+  listPlayers: store.listPlayers,
 }));
 
 import { handler } from "./getState.js";
@@ -31,6 +33,29 @@ function bodyOf(response: Awaited<ReturnType<typeof handler>>): Record<string, u
   return JSON.parse((response as { body: string }).body) as Record<string, unknown>;
 }
 
+const BASE_GAME = {
+  gameId: "ABC234",
+  gameType: "TUG_OF_WAR" as const,
+  status: "ACTIVE" as const,
+  adminSub: "admin",
+  questionIds: ["q1", "q2"],
+  questionCount: 2,
+  pointsPerQuestion: 10,
+  currentQuestionIndex: -1,
+  answeredThisQuestion: 0,
+  teamACount: 1,
+  teamBCount: 1,
+  teamAScore: 10,
+  teamBScore: 0,
+  teamATimeMs: 1000,
+  teamBTimeMs: 0,
+  playerCount: 2,
+  playersFinished: 0,
+  seq: 7,
+  createdAt: 1,
+  ttl: 9999999999,
+};
+
 describe("getState player snapshot", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -46,32 +71,12 @@ describe("getState player snapshot", () => {
       lastStepAt: 0,
       tokenHash: "hash",
     });
-    store.getGame.mockResolvedValue({
-      gameId: "ABC234",
-      gameType: "TUG_OF_WAR",
-      status: "ACTIVE",
-      adminSub: "admin",
-      questionIds: ["q1", "q2"],
-      questionCount: 2,
-      pointsPerQuestion: 10,
-      currentQuestionIndex: -1,
-      answeredThisQuestion: 0,
-      teamACount: 1,
-      teamBCount: 1,
-      teamAScore: 10,
-      teamBScore: 0,
-      teamATimeMs: 1000,
-      teamBTimeMs: 0,
-      playerCount: 2,
-      playersFinished: 0,
-      seq: 7,
-      createdAt: 1,
-      ttl: 9999999999,
-    });
+    store.getGame.mockResolvedValue(BASE_GAME);
     store.batchGetItems.mockResolvedValue([
       { PK: "GAME#ABC234", SK: "Q#q1", qId: "q1", text: "Q1", options: OPTIONS, correctOption: "C", ttl: 9999999999 },
       { PK: "GAME#ABC234", SK: "Q#q2", qId: "q2", text: "Q2", options: OPTIONS, correctOption: "D", ttl: 9999999999 },
     ]);
+    store.listPlayers.mockResolvedValue([]);
   });
 
   it("does not expose correctOption in the Tug bank snapshot", async () => {
@@ -81,5 +86,35 @@ describe("getState player snapshot", () => {
       { qId: "q2", text: "Q2", options: OPTIONS },
     ]);
     expect(JSON.stringify(snapshot)).not.toContain("correctOption");
+  });
+
+  it("reveals the locked question key only after QUESTION_RESULTS", async () => {
+    store.getGame.mockResolvedValue({
+      ...BASE_GAME,
+      gameType: "LIVE_QUIZ",
+      status: "QUESTION_RESULTS",
+      currentQuestionIndex: 0,
+      questionStartedAt: 100,
+      questionDeadlineAt: 6100,
+    });
+    store.authPlayer.mockResolvedValue({
+      ...(await store.authPlayer()),
+      team: "SOLO",
+      order: ["q1", "q2"],
+    });
+    const snapshot = bodyOf(await run(event()));
+    expect(snapshot.lastReveal).toEqual({ qId: "q1", index: 0, correctOption: "C" });
+    expect(snapshot.activeQuestion).toBeUndefined();
+  });
+
+  it("returns a final result on the snapshot so polling clients can finish", async () => {
+    store.getGame.mockResolvedValue({
+      ...BASE_GAME,
+      status: "FINISHED",
+      teamAScore: 20,
+      teamBScore: 10,
+    });
+    const snapshot = bodyOf(await run(event()));
+    expect(snapshot.finale).toEqual({ winnerText: "Team A Wins! (20 pts)", winningTeam: "A" });
   });
 });
