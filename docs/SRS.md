@@ -74,7 +74,7 @@ publisher over HTTPS with IAM.** Namespace auth modes (set in CloudFormation, no
 | API | API Gateway HTTP API v2 + Cognito JWT authorizer; player routes public + token-checked in code |
 | DB | DynamoDB on-demand, 1 table, TTL `ttl` = now+24 h; handlers enforce expiry in reads and conditional writes because physical TTL deletion is asynchronous |
 | Timers | EventBridge Scheduler one-shot per question (`schedulerLock` target) + idempotent `lock`; schedules use `ActionAfterCompletion=DELETE`, five retries over one hour, and an encrypted DLQ. All-answered quiz rounds also queue an asynchronous lock immediately; Scheduler remains the deadline fallback with 60-second invocation precision. The five stale schedules found in the live audit were removed on 2026-12-09. |
-| Auth | Cognito User Pool (admin-only creation, no SES dependency) |
+| Auth | Cognito User Pool (admin-only creation; verified-email recovery; public app client without a secret; refresh-token revocation enabled) |
 | Hosting/storage | S3 (site only — no bank-archive bucket; banks live as `Q#` items) + CloudFront (OAC, SPA fallback); GitHub Actions deploy (backend live, frontend workflow planned) |
 | IaC/operations | AWS SAM (`backend/template.yaml`, defaults in `backend/samconfig.toml`); structured API access logs and Lambda/AppSync log groups retain 7 days; API default throttle is 1000 requests/s with burst 2000; alarms cover API 5xx, join/submit latency, scheduler failures, and DLQ depth. Alarm actions are not configured because the stack's notification email is still a placeholder. The $1 Budget is an alert, not a spend cap. |
 
@@ -279,7 +279,7 @@ deny; use it for deploy. Account IDs stay redacted in this repo by policy.
 1. `cd backend && npm i && npm run build && sam build && sam deploy` (defaults in `samconfig.toml`;
    first run uses `--guided` to set the SAM artifact bucket). CI equivalent: `.github/workflows/pr-check.yml`
    (typecheck + vitest + python gates + `sam validate --lint`); manual deploy: `deploy-backend.yml`.
-2. Create the admin user: `aws cognito-idp admin-create-user …` + set permanent password (no SES needed).
+2. Create the admin user: `aws cognito-idp admin-create-user …` and set a permanent password. Include a reachable email address and mark it verified only after confirming account ownership, for example with `aws cognito-idp admin-update-user-attributes --user-pool-id <pool-id> --username <username> --user-attributes Name=email,Value=<admin-email> Name=email_verified,Value=true`. Cognito's default email delivery is used; no custom SES setup is required.
    Create the player subscribe key: `aws appsync create-api-key --api-id <EventApiId> --expires <epoch>`.
 3. `cd frontend && npm i && npm run build` with `VITE_*` from stack outputs; sync `dist/` to `SiteBucket`;
    `aws cloudfront create-invalidation --distribution-id … --paths '/*'`. (No frontend deploy workflow yet — manual until Phase C.)
