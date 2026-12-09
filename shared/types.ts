@@ -158,6 +158,10 @@ export interface PlayerSnapshot {
   };
   /** Tug of War only: full sanitized bank once the game is ACTIVE. */
   bank?: PublicQuestion[];
+  /** Quiz only: the key for the question that just locked (safe post-lock). */
+  lastReveal?: { qId: string; index: number; correctOption: OptionKey };
+  /** Present once FINISHED so a polling client still gets the result. */
+  finale?: { winnerText: string; winningTeam?: "A" | "B" };
   seq: number;
 }
 
@@ -167,6 +171,23 @@ export interface LeaderboardEntry {
   name: string;
   score: number;
   totalTimeMs: number;
+}
+
+/**
+ * Public pre-join room card. Deliberately contains no question text, answer
+ * key, admin identity or player names — only what the join screen needs.
+ */
+export interface RoomInfo {
+  gameId: string;
+  gameType: GameType;
+  status: GameStatus;
+  questionCount: number;
+  playerCount: number;
+  teamACount: number;
+  teamBCount: number;
+  teamCap: number;
+  /** True while the room still accepts players. */
+  joinable: boolean;
 }
 
 export interface AdminSnapshot {
@@ -184,6 +205,8 @@ export interface AdminSnapshot {
   ropeOffset?: number;
   leaderboard: LeaderboardEntry[];
   seq: number;
+  /** Server deadline for the active quiz question (admin countdown). */
+  questionDeadlineAt?: number;
   /** Current question for the admin header — includes the answer key (admin-only). */
   currentQuestion?: PublicQuestion & { correctOption: OptionKey };
 }
