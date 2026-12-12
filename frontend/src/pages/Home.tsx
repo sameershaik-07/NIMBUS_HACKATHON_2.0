@@ -4,7 +4,75 @@ import { ArrowRight, ArrowUpRight, QrCode, Smartphone, Trophy, Users, Zap } from
 import { SiteNav } from "../components/site/SiteNav";
 import { DemoBar } from "../components/site/DemoBar";
 import { Brand } from "../components/site/Brand";
-import { Character, Rope, TEAMS, TeamAvatar } from "../components/art/Characters";
+import { Character, TEAMS, TeamAvatar } from "../components/art/Characters";
+
+/**
+ * Rope threaded through the mascots' fists (coordinates are % of the
+ * scene box). Same braid language as the admin arena — dark cord, braid
+ * dash, highlight and a small pink bow at the centre — drawn over the
+ * characters so it reads as held, not pasted beside them.
+ */
+function PullRope({
+  a,
+  b,
+  sag = 1.6,
+}: {
+  a: readonly [number, number];
+  b: readonly [number, number];
+  sag?: number;
+}) {
+  const [ax, ay] = a;
+  const [bx, by] = b;
+  const mx = (ax + bx) / 2;
+  const my = (ay + by) / 2 + sag;
+  const d = `M ${ax - 13} ${ay + 0.4} Q ${mx} ${my} ${bx + 13} ${by + 0.4}`;
+  const cx = mx;
+  const cy = (ay + by) / 2 + sag * 0.5;
+  return (
+    <svg className="scene-rope" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path d={d} stroke="#5b3d1e" strokeWidth="2.3" fill="none" strokeLinecap="round" opacity="0.95" />
+      <path d={d} stroke="#7a5227" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <path d={d} stroke="#caa25a" strokeWidth="0.9" fill="none" strokeLinecap="round" strokeDasharray="2.4 1.5" />
+      <path d={d} stroke="#f0d49a" strokeWidth="0.35" fill="none" strokeLinecap="round" opacity="0.8" />
+      <ellipse cx={ax} cy={ay} rx="1.7" ry="1.2" fill="#5b3d1e" />
+      <ellipse cx={bx} cy={by} rx="1.7" ry="1.2" fill="#5b3d1e" />
+      <g transform={`translate(${cx} ${cy}) scale(0.62)`}>
+        <path
+          d="M -1.5 0.5 L -4.5 0 L -6 7.5 L -4 7 L -2.5 8.5 L -1 6.5 Z"
+          fill="#f06292"
+          stroke="#ad1457"
+          strokeWidth="0.45"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M 1.5 0.5 L 4.5 0 L 6 7.5 L 4 7 L 2.5 8.5 L 1 6.5 Z"
+          fill="#f06292"
+          stroke="#ad1457"
+          strokeWidth="0.45"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M -1 -1.5 C -5 -6, -9 -6, -10 -2.5 C -10.5 0.5, -6 2.5, -1 1.5 Z"
+          fill="#f06292"
+          stroke="#ad1457"
+          strokeWidth="0.55"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M 1 -1.5 C 5 -6, 9 -6, 10 -2.5 C 10.5 0.5, 6 2.5, 1 1.5 Z"
+          fill="#f06292"
+          stroke="#ad1457"
+          strokeWidth="0.55"
+          strokeLinejoin="round"
+        />
+        <rect x="-3.5" y="-2.5" width="7" height="5" rx="2.2" fill="#c2185b" />
+        <rect x="-3.5" y="-2.5" width="7" height="2" rx="1" fill="#f06292" opacity="0.8" />
+        <circle cx="0" cy="-1" r="2" fill="#e91e63" stroke="#ad1457" strokeWidth="0.55" />
+        <circle cx="-0.6" cy="-1.6" r="0.65" fill="#f8bbd0" />
+      </g>
+    </svg>
+  );
+}
 
 const STEPS = [
   {
@@ -111,10 +179,8 @@ export function Home() {
               </div>
               <div className="hero-pull-scene">
                 <Character team="A" pose="pull" className="hero-character hero-character-a" eager />
-                <div className="hero-rope-wrap">
-                  <Rope className="hero-rope" />
-                  <span className="hero-knot" aria-hidden="true" />
-                </div>
+                <div className="hero-rope-wrap" aria-hidden="true" />
+                <PullRope a={[44, 60]} b={[61, 60]} />
                 <Character team="B" pose="pull" className="hero-character hero-character-b" eager />
               </div>
               <div className="hero-stage-footer">
@@ -157,7 +223,8 @@ export function Home() {
               <article className="game-card game-card-tug">
                 <div className="game-card-visual">
                   <Character team="A" pose="pull" className="game-card-character is-a" />
-                  <Rope className="game-card-rope" />
+                  <div className="game-card-rope" aria-hidden="true" />
+                  <PullRope a={[40, 70]} b={[63, 73]} sag={2} />
                   <Character team="B" pose="pull" className="game-card-character is-b" />
                 </div>
                 <div className="game-card-body">

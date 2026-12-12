@@ -542,6 +542,17 @@
   min-height: 310px;
 }
 
+/* Rope threaded through the mascots' fists: an overlay spanning the whole
+   scene so the cord sits in the hands, not in a strip between them. */
+.scene-rope {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
 .hero-character {
   position: relative;
   z-index: 3;
