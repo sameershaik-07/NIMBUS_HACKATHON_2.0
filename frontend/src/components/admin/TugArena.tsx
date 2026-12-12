@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { TugRopeSvg } from "./TugRopeSvg";
 
 export type TugSide = "A" | "B";
 export type TugPose = "ready" | "pull" | "heave" | "anchor" | "slip" | "win";
@@ -148,7 +149,7 @@ export function TugArena({
       <div className="tow-world" style={{ transform: `translate3d(${worldX}%, 0, 0)` }}>
         {team("A", countA)}
         {team("B", countB)}
-        <img className="tow-rope" src="/arena/rope.webp" alt="" draggable={false} aria-hidden="true" />
+        <TugRopeSvg offset={clamped} countA={countA} countB={countB} burst={burst} phase={phase} />
       </div>
 
       <p className="sr-only" aria-live="polite">

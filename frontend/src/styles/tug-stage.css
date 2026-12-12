@@ -138,21 +138,16 @@
   }
 }
 
-/* The cord is roughly 21% of the crop's height. At the stage's player size
-   that renders as a log unless it is squashed; 0.42 keeps it a braid that
-   fits the mascots' grip. The 45% origin stays pinned to hand height. */
-.tow-rope {
+/* The verlet SVG rope lives in the same `.tow-world` node as the squads, so a
+   pull moves rope and mascots in exact pixel lockstep. The rope draws its own
+   hand-height geometry — no image squash needed. */
+.tow-rope-svg {
   position: absolute;
-  left: 50%;
-  top: 66.35%;
-  width: 84%;
-  max-width: none;
-  height: auto;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: 6;
-  transform: translate(-50%, 0) scaleY(0.42);
-  transform-origin: 50% 45%;
   pointer-events: none;
-  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
