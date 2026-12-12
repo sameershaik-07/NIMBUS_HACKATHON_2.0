@@ -31,7 +31,7 @@ export function GRIP_X(count: number, side: "A" | "B", index: number): number {
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * Physics rope replacing the old `rope.webp` image. A 24-point verlet chain
+ * Physics rope replacing the old rope image. A 24-point verlet chain
  * hangs through each visible player's grip, sags more at rest, snaps taut
  * on a HEAVE burst, and settles after each pull. The server `offset` stays
  * authoritative — the client only spring-smooths toward it and adds whip.
