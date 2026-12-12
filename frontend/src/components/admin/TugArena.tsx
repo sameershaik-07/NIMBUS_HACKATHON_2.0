@@ -29,7 +29,13 @@ const MAX_PLAYERS = 5;
 const TRAVEL_PER_UNIT = 1.2;
 const MAX_TRAVEL = 13;
 /** Extra pull toward the winner once the game is decided. */
-const WIN_DRAG = 6;
+const WIN_DRAG = 3;
+/**
+ * The winning squad lunges past the line while the losers are dragged in.
+ * Same sign as the world slide, so the lead-pair gap grows instead of
+ * collapsing — no merged mascots at the final whistle.
+ */
+const WIN_SURGE = 2;
 
 const ART: Record<TugSide, string> = { A: "red", B: "blue" };
 const POSES: TugPose[] = ["ready", "pull", "heave", "anchor", "slip", "win"];
@@ -95,7 +101,7 @@ export function TugArena({
   const clamped = clamp(offset, -100, 100);
   const drag = winner === "A" ? -WIN_DRAG : winner === "B" ? WIN_DRAG : 0;
   const worldX = clamp(clamped * TRAVEL_PER_UNIT, -MAX_TRAVEL, MAX_TRAVEL) + drag;
-  const winnerCounter = winner === "A" ? WIN_DRAG : winner === "B" ? -WIN_DRAG : 0;
+  const winnerCounter = winner === "A" ? -WIN_SURGE : winner === "B" ? WIN_SURGE : 0;
 
   const poseFor = (side: TugSide, index: number, count: number): TugPose => {
     if (winner) return winner === side ? "win" : "slip";

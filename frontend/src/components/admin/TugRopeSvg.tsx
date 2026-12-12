@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type Ref } from "react";
 
 /** Server rope offset: -100 (A fully) .. +100 (B fully). */
 interface Props {
@@ -19,12 +19,12 @@ const X1 = 1450;
 
 /**
  * Grip X for a player in viewBox units, matching the `.tow-player` left
- * formulas in `tug-stage.css` (centres: A 46.6%−i·7.05%, B 53.4%+i·7.05%).
+ * formulas in `tug-stage.css` (centres: A 44.6%−i·7.05%, B 55.4%+i·7.05%).
  */
 export function GRIP_X(count: number, side: "A" | "B", index: number): number {
   const n = Math.max(0, Math.min(5, Math.round(count)));
-  if (index < 0 || index >= n) return side === "A" ? 746 : 854;
-  const x = side === "A" ? 746 - index * 113 : 854 + index * 113;
+  if (index < 0 || index >= n) return side === "A" ? 714 : 886;
+  const x = side === "A" ? 714 - index * 113 : 886 + index * 113;
   return Math.max(60, Math.min(1540, Math.round(x)));
 }
 
@@ -53,12 +53,62 @@ export function restRopeD(shift: number): string {
 }
 
 /**
- * Physics rope replacing the old rope image. A 24-point verlet chain
- * hangs through each visible player's grip, sags more at rest, snaps taut
- * on a HEAVE burst, and settles after each pull. The server `offset` stays
- * authoritative — the client only spring-smooths toward it and adds whip.
- * Rendered inside `.tow-world`, so it travels in pixel lockstep with the
- * squads via the parent's transform.
+ * Red ribbon bow tied around the cord (group origin = cord point).
+ * Wrap + side loops + knot + two notched tails, per the owner's reference.
+ */
+function RibbonMark({ transform, innerRef }: { transform?: string; innerRef?: Ref<SVGGElement> }) {
+  return (
+    <g ref={innerRef} transform={transform}>
+      <path
+        d="M -4 -4 L -15 -2 L -27 30 L -20 28 L -15 20 L -10 28 L -3 26 Z"
+        fill="#c0392b"
+        stroke="#7b241c"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 4 -4 L 15 -2 L 27 30 L 20 28 L 15 20 L 10 28 L 3 26 Z"
+        fill="#c0392b"
+        stroke="#7b241c"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M -9 2 L -17 24" stroke="#e74c3c" strokeWidth="1.6" opacity="0.7" strokeLinecap="round" />
+      <path d="M 9 2 L 17 24" stroke="#e74c3c" strokeWidth="1.6" opacity="0.7" strokeLinecap="round" />
+      <ellipse
+        cx="-17"
+        cy="-13"
+        rx="11"
+        ry="7.5"
+        transform="rotate(-24 -17 -13)"
+        fill="#c0392b"
+        stroke="#7b241c"
+        strokeWidth="1.5"
+      />
+      <ellipse
+        cx="17"
+        cy="-13"
+        rx="11"
+        ry="7.5"
+        transform="rotate(24 17 -13)"
+        fill="#c0392b"
+        stroke="#7b241c"
+        strokeWidth="1.5"
+      />
+      <rect x="-14" y="-17" width="28" height="36" rx="7" fill="#a93226" />
+      <rect x="-14" y="-17" width="28" height="12" rx="6" fill="#c0392b" opacity="0.85" />
+      <rect x="-11" y="-27" width="22" height="16" rx="7" fill="#c0392b" stroke="#7b241c" strokeWidth="1.5" />
+      <path d="M -3 -25 Q 0 -19 0 -13" stroke="#7b241c" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+/**
+ * Physics rope: a 24-point verlet chain that hangs through each visible
+ * player's grip, sags more at rest, snaps taut on a HEAVE burst, and
+ * settles after each pull. The server `offset` stays authoritative — the
+ * client only spring-smooths toward it and adds whip. Rendered inside
+ * `.tow-world`, so it travels in pixel lockstep with the squads via the
+ * parent's transform. The red ribbon bow marks the centre.
  */
 export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
   const pathRef = useRef<SVGPathElement>(null);
@@ -66,7 +116,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
   const braidPathRef = useRef<SVGPathElement>(null);
   const hiRef = useRef<SVGPathElement>(null);
   const gripsRef = useRef<SVGGElement>(null);
-  const bandRef = useRef<SVGRectElement>(null);
+  const ribbonRef = useRef<SVGGElement>(null);
   const stateRef = useRef({ offset, countA, countB, burst, phase });
   stateRef.current = { offset, countA, countB, burst, phase };
 
@@ -77,8 +127,8 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
     const braidPath = braidPathRef.current;
     const hi = hiRef.current;
     const grips = gripsRef.current;
-    const band = bandRef.current;
-    if (!path || !midPath || !braidPath || !hi || !grips || !band) return;
+    const ribbon = ribbonRef.current;
+    if (!path || !midPath || !braidPath || !hi || !grips || !ribbon) return;
 
     const count = (v: number) => Math.max(0, Math.min(5, Math.round(v)));
 
@@ -134,9 +184,9 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
         }
       });
 
-      // Center band rides the midpoint.
+      // Red ribbon rides the midpoint (group origin = cord point).
       const mid = Math.floor(N / 2);
-      band.setAttribute("x", (baseX[mid] + pullShift - 12).toFixed(1));
+      ribbon.setAttribute("transform", `translate(${(baseX[mid] + pullShift).toFixed(1)} ${HAND_Y})`);
 
       // Hide unused grip ellipses.
       for (let k = gripXs.length; k < ellipses.length; k++) {
@@ -270,7 +320,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
             <ellipse key={k} cx={k < gripXs.length ? gripXs[k] : -100} cy={HAND_Y} rx="14" ry="9" />
           ))}
         </g>
-        <rect x={800 + shift - 12} y={HAND_Y - 40} width="24" height="72" fill="#d9a441" rx="4" />
+        <RibbonMark transform={`translate(${800 + shift} ${HAND_Y})`} />
       </svg>
     );
   }
@@ -317,7 +367,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
           <ellipse key={k} cx={k < totalGrips ? 400 : -100} cy={HAND_Y} rx="14" ry="9" />
         ))}
       </g>
-      <rect ref={bandRef} x="788" y={HAND_Y - 40} width="24" height="72" fill="#d9a441" rx="4" />
+      <RibbonMark innerRef={ribbonRef} transform={`translate(800 ${HAND_Y})`} />
     </svg>
   );
 }
