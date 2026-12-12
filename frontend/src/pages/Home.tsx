@@ -4,7 +4,6 @@ import { ArrowRight, ArrowUpRight, QrCode, Smartphone, Trophy, Users, Zap } from
 import { SiteNav } from "../components/site/SiteNav";
 import { DemoBar } from "../components/site/DemoBar";
 import { Brand } from "../components/site/Brand";
-import { Character, Rope, TEAMS, TeamAvatar } from "../components/art/Characters";
 
 const STEPS = [
   {
@@ -106,25 +105,15 @@ export function Home() {
             </div>
 
             <div className="hero-stage" aria-label="Rally and Scout pulling a rope">
-              <div className="hero-stage-wordmark">
-                <img src="/tow.png" alt="Tug of War" />
-              </div>
               <div className="hero-pull-scene">
-                <Character team="A" pose="pull" className="hero-character hero-character-a" eager />
-                <div className="hero-rope-wrap">
-                  <Rope className="hero-rope" />
-                  <span className="hero-knot" aria-hidden="true" />
-                </div>
-                <Character team="B" pose="pull" className="hero-character hero-character-b" eager />
-              </div>
-              <div className="hero-stage-footer">
-                <span className="hero-stage-team hero-stage-team-a">
-                  <TeamAvatar team="A" size={30} /> {TEAMS.A.name}
-                </span>
-                <span className="hero-stage-versus">versus</span>
-                <span className="hero-stage-team hero-stage-team-b">
-                  <TeamAvatar team="B" size={30} /> {TEAMS.B.name}
-                </span>
+                <img
+                  src="/hero-tug-duel.jpg"
+                  alt="Rally and Scout pulling the tug of war rope"
+                  className="hero-duel-art"
+                  draggable={false}
+                  loading="eager"
+                  decoding="async"
+                />
               </div>
             </div>
           </div>
@@ -156,9 +145,14 @@ export function Home() {
             <div className="game-grid">
               <article className="game-card game-card-tug">
                 <div className="game-card-visual">
-                  <Character team="A" pose="pull" className="game-card-character is-a" />
-                  <Rope className="game-card-rope" />
-                  <Character team="B" pose="pull" className="game-card-character is-b" />
+                  <img
+                    src="/game-tug-duel.jpg"
+                    alt="Rally and Scout pulling the tug of war rope"
+                    className="game-card-art"
+                    draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                  />
                 </div>
                 <div className="game-card-body">
                   <span className="game-card-tag">
@@ -182,7 +176,14 @@ export function Home() {
 
               <article className="game-card game-card-quiz">
                 <div className="game-card-visual">
-                  <Character team="B" pose="idle" className="game-card-character is-b" />
+                  <img
+                    src="/teamA_6_win_card.webp"
+                    alt="Celebrating mascot"
+                    className="game-card-character is-b"
+                    draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                  />
                   <div className="game-card-quiz-mock" aria-hidden="true">
                     <span>Q3 / 8</span>
                     <strong>Which AWS service publishes the events?</strong>
@@ -268,8 +269,23 @@ export function Home() {
           <div className="shell">
             <div className="cta-panel">
               <div className="cta-mascots" aria-hidden="true">
-                <Character team="A" pose="idle" className="cta-character is-a" />
-                <Character team="B" pose="idle" className="cta-character is-b" />
+                {/* NOTE: the owner's upload names are swapped — the teamA file holds the blue mascot. */}
+                <img
+                  src="/teamB_7_standing.webp"
+                  alt=""
+                  className="cta-character is-a"
+                  draggable={false}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="/teamA_7_standing.webp"
+                  alt=""
+                  className="cta-character is-b"
+                  draggable={false}
+                  loading="lazy"
+                  decoding="async"
+                />
               </div>
               <div className="cta-copy">
                 <p className="eyebrow">The room is waiting</p>
@@ -297,8 +313,9 @@ export function Home() {
           <div className="footer-brand">
             <Brand />
             <p>
-              Two campus games, one shared arena. Built serverless for NIMBUS Buildathon 2.0 —
-              projector on the wall, phones in every hand.
+              Two campus games, one shared arena. Live rooms, instant scoring,
+              and a projector view the whole hall can follow — no apps, no
+              accounts, just play.
             </p>
           </div>
           <div className="footer-col">
@@ -320,7 +337,7 @@ export function Home() {
           </div>
         </div>
         <div className="shell footer-bottom">
-          <span>NIMBUS Arena · Buildathon 2.0</span>
+          <span>NIMBUS Arena · Tug. Quiz. Glory.</span>
           <span>Rally and Scout are original mascots.</span>
         </div>
       </footer>
