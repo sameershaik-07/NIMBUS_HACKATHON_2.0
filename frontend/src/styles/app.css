@@ -542,6 +542,23 @@
   min-height: 310px;
 }
 
+/* Rope threaded through the mascots' fists: an overlay spanning the whole
+   scene so the cord sits in the hands, not in a strip between them. */
+.scene-rope {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.hero-duel-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .hero-character {
   position: relative;
   z-index: 3;
@@ -724,10 +741,20 @@
 }
 
 .game-card-tug .game-card-visual {
+  padding: 0;
+  aspect-ratio: 2 / 1;
   background:
     radial-gradient(circle at 20% 10%, var(--red-wash) 0 28%, transparent 28.5%),
     radial-gradient(circle at 80% 16%, var(--blue-wash) 0 28%, transparent 28.5%),
     var(--paper-sunk);
+}
+
+.game-card-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .game-card-quiz .game-card-visual {
@@ -754,6 +781,17 @@
 
 .game-card-character.is-b {
   transform: translateY(4%) rotate(3deg);
+}
+
+/* Quiz card art is a tall portrait crop: size by height so the mascot
+   fills the visual, with a soft card radius to sit on the dark panel. */
+.game-card-quiz .game-card-character {
+  width: auto;
+  height: 215px;
+  max-width: 38%;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  align-self: center;
 }
 
 .game-card-rope {
@@ -4584,6 +4622,10 @@
 
   .game-card-visual {
     min-height: 190px;
+  }
+
+  .game-card-quiz .game-card-character {
+    height: 150px;
   }
 
   .game-card-quiz-mock {
