@@ -15,6 +15,9 @@ All notable changes to NIMBUS Arena are documented here. Format follows
 
 ### Fixed
 
+- Admin tug arena: removed the Team B sprite mirror (the blue art already faces
+  the centre, so the flip turned the squad away from the rope) and thinned the
+  rope to hand scale.
 - Admin tug finale no longer shows the live `Finished 0 of N` progress line after
   the game ends; it reads `Final result is on the board`.
 - Deploy: added `iam:PassRole` for schedule creation; removed stale `ApiKeyExpiryDays`

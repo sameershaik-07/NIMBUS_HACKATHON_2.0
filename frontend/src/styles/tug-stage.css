@@ -106,17 +106,16 @@
   height: auto;
   aspect-ratio: 480 / 559;
   object-fit: contain;
-  transform: scaleX(var(--flip, 1));
   pointer-events: none;
 }
 
+/* Both sprite sets are authored facing the centre — red looks right, blue
+   looks left. Never mirror the blue art; its stance already pulls inward. */
 .tow-team-a .tow-player {
-  --flip: 1;
   left: calc(46.6% - var(--i) * 7.05% - 4.9%);
 }
 
 .tow-team-b .tow-player {
-  --flip: -1;
   left: calc(53.4% + var(--i) * 7.05% - 4.9%);
 }
 
@@ -129,18 +128,19 @@
 @keyframes tow-hop {
   0%,
   100% {
-    transform: scaleX(var(--flip, 1)) translateY(0);
+    transform: translateY(0);
   }
   35% {
-    transform: scaleX(var(--flip, 1)) translateY(-18%);
+    transform: translateY(-18%);
   }
   65% {
-    transform: scaleX(var(--flip, 1)) translateY(-6%);
+    transform: translateY(-6%);
   }
 }
 
-/* Rope cord is authored 45% down its crop and is thick; squash it to a
-   believable braid and pin that 45% line to the mascots' grip height. */
+/* The cord is roughly 21% of the crop's height. At the stage's player size
+   that renders as a log unless it is squashed; 0.42 keeps it a braid that
+   fits the mascots' grip. The 45% origin stays pinned to hand height. */
 .tow-rope {
   position: absolute;
   left: 50%;
@@ -149,7 +149,7 @@
   max-width: none;
   height: auto;
   z-index: 6;
-  transform: translate(-50%, 0) scaleY(0.62);
+  transform: translate(-50%, 0) scaleY(0.42);
   transform-origin: 50% 45%;
   pointer-events: none;
   transition: none;
