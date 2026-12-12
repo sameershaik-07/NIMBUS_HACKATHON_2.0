@@ -249,7 +249,14 @@ export function Home() {
 
               <article className="game-card game-card-quiz">
                 <div className="game-card-visual">
-                  <Character team="B" pose="idle" className="game-card-character is-b" />
+                  <img
+                    src="/teamA_6_win_card.webp"
+                    alt="Celebrating mascot"
+                    className="game-card-character is-b"
+                    draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                  />
                   <div className="game-card-quiz-mock" aria-hidden="true">
                     <span>Q3 / 8</span>
                     <strong>Which AWS service publishes the events?</strong>
