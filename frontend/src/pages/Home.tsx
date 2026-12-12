@@ -342,8 +342,23 @@ export function Home() {
           <div className="shell">
             <div className="cta-panel">
               <div className="cta-mascots" aria-hidden="true">
-                <Character team="A" pose="idle" className="cta-character is-a" />
-                <Character team="B" pose="idle" className="cta-character is-b" />
+                {/* NOTE: the owner's upload names are swapped — the teamA file holds the blue mascot. */}
+                <img
+                  src="/teamB_7_standing.webp"
+                  alt=""
+                  className="cta-character is-a"
+                  draggable={false}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="/teamA_7_standing.webp"
+                  alt=""
+                  className="cta-character is-b"
+                  draggable={false}
+                  loading="lazy"
+                  decoding="async"
+                />
               </div>
               <div className="cta-copy">
                 <p className="eyebrow">The room is waiting</p>

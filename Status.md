@@ -35,6 +35,7 @@
 | 63 | `frontend/src/pages/Home.tsx`, `frontend/src/styles/app.css` | Home hero + tug game card: removed the detached rope strips and knot; new `PullRope` overlay threads the arena-style braid through both mascots' fists (small pink bow at centre), spacer divs keep the layout untouched. Verified desktop + 390 px, no overflow. |
 | 64 | `frontend/src/pages/Home.tsx`, `frontend/src/styles/app.css`, `frontend/public/teamA_6_win_card.webp` | Quiz game card: swapped the idle mascot for the jumping celebration art (tight portrait crop of the owner's `teamA_6_win.png`, height-sized with a card radius to sit on the dark panel). Verified desktop + 390 px, no overflow. |
 | 65 | `frontend/public/teamA_6_win_card.webp` | Cut the baked white background (corner flood-fill keeps the enclosed face/star/letter whites) and dropped the ground shadow so only the jumping mascot shows on the dark quiz card. |
+| 66 | `frontend/src/pages/Home.tsx`, `frontend/public/teamA_7_standing.webp`, `frontend/public/teamB_7_standing.webp` | CTA mascots swapped to the owner's standing art (textured-grey backgrounds flood-filled to transparent, shadow kept, both normalised to 520x710). Note: the owner's upload names are swapped — the teamA file holds the blue mascot. |
 | 1 | `backend/template.yaml` (StartFn/NextFn) | `LOCK_FN_ARN` now points at `SchedulerLockFn`, not HTTP-shaped `LockFn` |
 | 2 | `backend/template.yaml` (EventApi) | Added `AwsRegion` to Cognito config |
 | 3 | `backend/src/handlers/schedulerLock.ts` | Removed dead imports/`void` block |
