@@ -33,7 +33,10 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          # Region is pinned: the whole stack (Status.md, samconfig) lives in ap-south-1.
+          # (Previously secrets.AWS_REGION, which was never set — the run failed with
+          # "Input required and not supplied: aws-region".)
+          aws-region: ap-south-1
       - run: npm ci
       - run: npm run build
         env:
