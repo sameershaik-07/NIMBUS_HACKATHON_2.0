@@ -18,6 +18,13 @@ All notable changes to NIMBUS Arena are documented here. Format follows
   chunked tug bank fetch.
 - Robustness: orphan-room rollback on bank-write failure; race-lost finish reports success.
 
+### Tooling
+
+- Added 25 game-development agent skills from `gamedev-skills/awesome-gamedev-agent-skills`
+  (Apache-2.0): router, three.js/Phaser/PixiJS engine skills, cross-engine disciplines
+  (game feel, game UI/UX, asset creation, audio, camera, save, performance), and the
+  game-docs/game-jam/prototype-fast workflows. `skills-lock.json` pins all 31 skill sources.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

@@ -97,5 +97,6 @@ Secrets stay in shell env (`export GITHUB_PAT=...`), never in `opencode.json`.
 | Anti-slop build skill | `.agents/skills/hallmark` | `/hallmark <prompt>`; 50 themes, sloplint browser gates via Playwright MCP |
 | Interactive figures | `.agents/skills/hairline-create` + `hairline-adopt` | Agent skills that draw pointer-reactive figures; npm package (`@lucasmarkes/hairline`) only when frontend resumes |
 | Redline review skill | `.agents/skills/unslop` | `/unslop <screen>` audit-then-edit passes; CC-BY-4.0 — credit Damir Sokolovsky + link repo when sharing output; story video needs ffmpeg |
+| Game-dev skills (25) | `.agents/skills/` from `gamedev-skills/awesome-gamedev-agent-skills` | `router` + 6 web-engine (three.js/Phaser/PixiJS) + 15 disciplines (`game-feel`, `game-ui-ux`, `create-game-assets`, `audio-design`, `camera-systems`, …) + `game-docs` / `game-jam` / `prototype-fast`; Apache-2.0, notice in `.agents/skills/NOTICE-awesome-gamedev-agent-skills`; re-add with `npx skills add gamedev-skills/awesome-gamedev-agent-skills` or copy folders by hand |
 
-Verification gate for tooling changes: `opencode mcp list` shows connected; skill tool lists all 4 project skills.
+Verification gate for tooling changes: `opencode mcp list` shows connected; skill tool lists the project skills (25 gamedev entries under `.agents/skills/` plus the design/UI set).
