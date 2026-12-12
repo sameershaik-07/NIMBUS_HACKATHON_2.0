@@ -7,6 +7,8 @@ interface Props {
   countB: number;
   burst: "A" | "B" | null;
   phase: "lobby" | "live" | "final";
+  /** Winner heave: extra cord slide (viewBox units) so the ribbon crosses the winning team's line. 0 while live. */
+  finalSlide: number;
 }
 
 /** Hand line in viewBox units — matches the mascots' 52% grip height. */
@@ -14,8 +16,13 @@ export const HAND_Y = 688;
 
 const VIEW_W = 1600;
 const N = 24;
-const X0 = 150;
-const X1 = 1450;
+const X0 = -500;
+const X1 = 2100;
+/** Exact rope midpoint in viewBox units — the centre mark. */
+export const MID_X = X0 + ((X1 - X0) * 11.5) / (N - 1);
+/** Win-line flags measured from the stadium art (pennant medians). */
+export const RALLY_LINE_X = 255;
+export const SCOUT_LINE_X = 1335;
 
 /**
  * Grip X for a player in viewBox units, matching the `.tow-player` left
@@ -54,51 +61,44 @@ export function restRopeD(shift: number): string {
 
 /**
  * Red ribbon bow tied around the cord (group origin = cord point).
- * Wrap + side loops + knot + two notched tails, per the owner's reference.
+ * Slim wrap hugging the braid, side loops, knot and short notched tails —
+ * a small 🎀 that reads at projector distance without covering the rope.
  */
 function RibbonMark({ transform, innerRef }: { transform?: string; innerRef?: Ref<SVGGElement> }) {
   return (
     <g ref={innerRef} transform={transform}>
       <path
-        d="M -4 -4 L -15 -2 L -27 30 L -20 28 L -15 20 L -10 28 L -3 26 Z"
-        fill="#c0392b"
-        stroke="#7b241c"
-        strokeWidth="1.5"
+        d="M -3 1 L -8 0 L -12 15 L -8 14 L -5 17 L -2 13 Z"
+        fill="#f06292"
+        stroke="#ad1457"
+        strokeWidth="1"
         strokeLinejoin="round"
       />
       <path
-        d="M 4 -4 L 15 -2 L 27 30 L 20 28 L 15 20 L 10 28 L 3 26 Z"
-        fill="#c0392b"
-        stroke="#7b241c"
-        strokeWidth="1.5"
+        d="M 3 1 L 8 0 L 12 15 L 8 14 L 5 17 L 2 13 Z"
+        fill="#f06292"
+        stroke="#ad1457"
+        strokeWidth="1"
         strokeLinejoin="round"
       />
-      <path d="M -9 2 L -17 24" stroke="#e74c3c" strokeWidth="1.6" opacity="0.7" strokeLinecap="round" />
-      <path d="M 9 2 L 17 24" stroke="#e74c3c" strokeWidth="1.6" opacity="0.7" strokeLinecap="round" />
-      <ellipse
-        cx="-17"
-        cy="-13"
-        rx="11"
-        ry="7.5"
-        transform="rotate(-24 -17 -13)"
-        fill="#c0392b"
-        stroke="#7b241c"
-        strokeWidth="1.5"
+      <path
+        d="M -2 -3 C -8 -11, -18 -12, -20 -5 C -21 1, -12 5, -2 3 Z"
+        fill="#f06292"
+        stroke="#ad1457"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
       />
-      <ellipse
-        cx="17"
-        cy="-13"
-        rx="11"
-        ry="7.5"
-        transform="rotate(24 17 -13)"
-        fill="#c0392b"
-        stroke="#7b241c"
-        strokeWidth="1.5"
+      <path
+        d="M 2 -3 C 8 -11, 18 -12, 20 -5 C 21 1, 12 5, 2 3 Z"
+        fill="#f06292"
+        stroke="#ad1457"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
       />
-      <rect x="-14" y="-17" width="28" height="36" rx="7" fill="#a93226" />
-      <rect x="-14" y="-17" width="28" height="12" rx="6" fill="#c0392b" opacity="0.85" />
-      <rect x="-11" y="-27" width="22" height="16" rx="7" fill="#c0392b" stroke="#7b241c" strokeWidth="1.5" />
-      <path d="M -3 -25 Q 0 -19 0 -13" stroke="#7b241c" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+      <rect x="-7" y="-5" width="14" height="10" rx="4.5" fill="#c2185b" />
+      <rect x="-7" y="-5" width="14" height="4" rx="2" fill="#f06292" opacity="0.8" />
+      <circle cx="0" cy="-2" r="4.2" fill="#e91e63" stroke="#ad1457" strokeWidth="1.2" />
+      <circle cx="-1.2" cy="-3.2" r="1.3" fill="#f8bbd0" />
     </g>
   );
 }
@@ -110,15 +110,15 @@ function RibbonMark({ transform, innerRef }: { transform?: string; innerRef?: Re
  * `.tow-world`, so it travels in pixel lockstep with the squads via the
  * parent's transform. The red ribbon bow marks the centre.
  */
-export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
+export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }: Props) {
   const pathRef = useRef<SVGPathElement>(null);
   const midPathRef = useRef<SVGPathElement>(null);
   const braidPathRef = useRef<SVGPathElement>(null);
   const hiRef = useRef<SVGPathElement>(null);
   const gripsRef = useRef<SVGGElement>(null);
   const ribbonRef = useRef<SVGGElement>(null);
-  const stateRef = useRef({ offset, countA, countB, burst, phase });
-  stateRef.current = { offset, countA, countB, burst, phase };
+  const stateRef = useRef({ offset, countA, countB, burst, phase, finalSlide });
+  stateRef.current = { offset, countA, countB, burst, phase, finalSlide };
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -156,19 +156,22 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
       return best;
     };
 
-    const draw = (pullShift: number) => {
+    const draw = (pullShift: number, slide: number) => {
       const st = stateRef.current;
       const gripXs: number[] = [];
       for (let i = 0; i < count(st.countA); i++) gripXs.push(GRIP_X(st.countA, "A", i));
       for (let i = 0; i < count(st.countB); i++) gripXs.push(GRIP_X(st.countB, "B", i));
 
+      // Cord slides extra at full time so the ribbon crosses the winning
+      // team's line; grips stay on the hands, so the braid slips through.
+      const cordShift = pullShift + slide;
       // Smooth path through the points (midpoint quadratics).
-      let d = `M ${(baseX[0] + pullShift).toFixed(1)} ${y[0].toFixed(1)}`;
+      let d = `M ${(baseX[0] + cordShift).toFixed(1)} ${y[0].toFixed(1)}`;
       for (let i = 1; i < N - 1; i++) {
-        const mx = (baseX[i] + baseX[i + 1]) / 2 + pullShift;
-        d += ` Q ${(baseX[i] + pullShift).toFixed(1)} ${y[i].toFixed(1)} ${mx.toFixed(1)} ${((y[i] + y[i + 1]) / 2).toFixed(1)}`;
+        const mx = (baseX[i] + baseX[i + 1]) / 2 + cordShift;
+        d += ` Q ${(baseX[i] + cordShift).toFixed(1)} ${y[i].toFixed(1)} ${mx.toFixed(1)} ${((y[i] + y[i + 1]) / 2).toFixed(1)}`;
       }
-      d += ` L ${(baseX[N - 1] + pullShift).toFixed(1)} ${y[N - 1].toFixed(1)}`;
+      d += ` L ${(baseX[N - 1] + cordShift).toFixed(1)} ${y[N - 1].toFixed(1)}`;
       path.setAttribute("d", d);
       midPath.setAttribute("d", d);
       braidPath.setAttribute("d", d);
@@ -184,9 +187,8 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
         }
       });
 
-      // Red ribbon rides the midpoint (group origin = cord point).
-      const mid = Math.floor(N / 2);
-      ribbon.setAttribute("transform", `translate(${(baseX[mid] + pullShift).toFixed(1)} ${HAND_Y})`);
+      // Red ribbon rides the exact rope midpoint (fractional index 11.5).
+      ribbon.setAttribute("transform", `translate(${(MID_X + pullShift + slide).toFixed(1)} ${HAND_Y})`);
 
       // Hide unused grip ellipses.
       for (let k = gripXs.length; k < ellipses.length; k++) {
@@ -195,6 +197,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
     };
 
     let current = offset;
+    let slide = 0;
     let raf = 0;
     let last = performance.now();
     let running = true;
@@ -220,6 +223,8 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
       const tension = st.burst ? 1 : Math.min(1, Math.abs(pull) * 0.6);
       const sag = st.phase === "lobby" ? 16 : 14 - tension * 10;
       const pullShift = pull * 60;
+      // Heavier feel for the winning heave: eases toward the line cross.
+      slide += (clamp(st.finalSlide, -700, 700) - slide) * Math.min(1, dt * 1.8);
 
       const gripXs: number[] = [];
       for (let i = 0; i < count(st.countA); i++) gripXs.push(GRIP_X(st.countA, "A", i));
@@ -272,7 +277,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
         }
       }
 
-      draw(pullShift);
+      draw(pullShift, slide);
       raf = requestAnimationFrame(frame);
     };
 
@@ -305,7 +310,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
   // No loop, no refs needed — the effect above returns early.
   if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const shift = ropeShift(offset);
-    const d = restRopeD(shift);
+    const d = restRopeD(shift + finalSlide);
     const gripXs: number[] = [];
     for (let i = 0; i < Math.min(5, Math.max(0, Math.round(countA))); i++) gripXs.push(GRIP_X(countA, "A", i) + shift);
     for (let i = 0; i < Math.min(5, Math.max(0, Math.round(countB))); i++) gripXs.push(GRIP_X(countB, "B", i) + shift);
@@ -320,7 +325,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
             <ellipse key={k} cx={k < gripXs.length ? gripXs[k] : -100} cy={HAND_Y} rx="14" ry="9" />
           ))}
         </g>
-        <RibbonMark transform={`translate(${800 + shift} ${HAND_Y})`} />
+        <RibbonMark transform={`translate(${800 + shift + finalSlide} ${HAND_Y})`} />
       </svg>
     );
   }
