@@ -30,6 +30,28 @@ export function GRIP_X(count: number, side: "A" | "B", index: number): number {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+const baseXAt = (i: number) => X0 + ((X1 - X0) * i) / (N - 1);
+
+/** Horizontal shift of the whole cord in viewBox units for a server offset. */
+export function ropeShift(offset: number): number {
+  return (clamp(offset, -100, 100) / 100) * 60;
+}
+
+/**
+ * Static rest shape: gentle mid-span sag, smoothed with midpoint
+ * quadratics (same curve the live loop converges to at rest).
+ */
+export function restRopeD(shift: number): string {
+  const y = (i: number) => HAND_Y + Math.sin((Math.PI * i) / (N - 1)) * 12;
+  let d = `M ${(baseXAt(0) + shift).toFixed(1)} ${y(0).toFixed(1)}`;
+  for (let i = 1; i < N - 1; i++) {
+    const mx = (baseXAt(i) + baseXAt(i + 1)) / 2 + shift;
+    d += ` Q ${(baseXAt(i) + shift).toFixed(1)} ${y(i).toFixed(1)} ${mx.toFixed(1)} ${((y(i) + y(i + 1)) / 2).toFixed(1)}`;
+  }
+  d += ` L ${(baseXAt(N - 1) + shift).toFixed(1)} ${y(N - 1).toFixed(1)}`;
+  return d;
+}
+
 /**
  * Physics rope replacing the old rope image. A 24-point verlet chain
  * hangs through each visible player's grip, sags more at rest, snaps taut
@@ -40,6 +62,8 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
  */
 export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
   const pathRef = useRef<SVGPathElement>(null);
+  const midPathRef = useRef<SVGPathElement>(null);
+  const braidPathRef = useRef<SVGPathElement>(null);
   const hiRef = useRef<SVGPathElement>(null);
   const gripsRef = useRef<SVGGElement>(null);
   const bandRef = useRef<SVGRectElement>(null);
@@ -47,12 +71,14 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
   stateRef.current = { offset, countA, countB, burst, phase };
 
   useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const path = pathRef.current;
+    const midPath = midPathRef.current;
+    const braidPath = braidPathRef.current;
     const hi = hiRef.current;
     const grips = gripsRef.current;
     const band = bandRef.current;
-    if (!path || !hi || !grips || !band) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!path || !midPath || !braidPath || !hi || !grips || !band) return;
 
     const count = (v: number) => Math.max(0, Math.min(5, Math.round(v)));
 
@@ -94,6 +120,8 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
       }
       d += ` L ${(baseX[N - 1] + pullShift).toFixed(1)} ${y[N - 1].toFixed(1)}`;
       path.setAttribute("d", d);
+      midPath.setAttribute("d", d);
+      braidPath.setAttribute("d", d);
       hi.setAttribute("d", d);
 
       // Grip wraps ride their anchors.
@@ -115,16 +143,6 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
         ellipses[k].setAttribute("cx", "-100");
       }
     };
-
-    if (reduced) {
-      // One static frame: gentle rest sag, no loop.
-      for (let i = 0; i < N; i++) {
-        const u = i / (N - 1);
-        y[i] = HAND_Y + Math.sin(Math.PI * u) * 12;
-      }
-      draw(0);
-      return;
-    }
 
     let current = offset;
     let raf = 0;
@@ -232,6 +250,31 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
 
   const totalGrips = Math.max(0, Math.min(5, Math.round(countA))) + Math.max(0, Math.min(5, Math.round(countB)));
 
+  // Reduced motion: one static frame re-rendered from current props, so a
+  // late snapshot backfill still lands the cord on the smoothed offset.
+  // No loop, no refs needed — the effect above returns early.
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const shift = ropeShift(offset);
+    const d = restRopeD(shift);
+    const gripXs: number[] = [];
+    for (let i = 0; i < Math.min(5, Math.max(0, Math.round(countA))); i++) gripXs.push(GRIP_X(countA, "A", i) + shift);
+    for (let i = 0; i < Math.min(5, Math.max(0, Math.round(countB))); i++) gripXs.push(GRIP_X(countB, "B", i) + shift);
+    return (
+      <svg className="tow-rope-svg" viewBox={`0 0 ${VIEW_W} 900`} preserveAspectRatio="none" aria-hidden="true">
+        <path d={d} stroke="#3a2410" strokeWidth="15" fill="none" strokeLinecap="round" opacity="0.9" />
+        <path d={d} stroke="#7a5227" strokeWidth="10" fill="none" strokeLinecap="round" />
+        <path d={d} stroke="#caa25a" strokeWidth="6" fill="none" strokeLinecap="round" strokeDasharray="16 9" />
+        <path d={d} stroke="#f0d49a" strokeWidth="2" fill="none" strokeLinecap="round" opacity="0.8" />
+        <g fill="#5b3d1e">
+          {Array.from({ length: 10 }, (_, k) => (
+            <ellipse key={k} cx={k < gripXs.length ? gripXs[k] : -100} cy={HAND_Y} rx="14" ry="9" />
+          ))}
+        </g>
+        <rect x={800 + shift - 12} y={HAND_Y - 40} width="24" height="72" fill="#d9a441" rx="4" />
+      </svg>
+    );
+  }
+
   return (
     <svg className="tow-rope-svg" viewBox={`0 0 ${VIEW_W} 900`} preserveAspectRatio="none" aria-hidden="true">
       <path
@@ -244,6 +287,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
         opacity="0.9"
       />
       <path
+        ref={midPathRef}
         d={`M ${X0} ${HAND_Y} Q 800 ${HAND_Y + 14} ${X1} ${HAND_Y}`}
         stroke="#7a5227"
         strokeWidth="10"
@@ -251,6 +295,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase }: Props) {
         strokeLinecap="round"
       />
       <path
+        ref={braidPathRef}
         d={`M ${X0} ${HAND_Y} Q 800 ${HAND_Y + 14} ${X1} ${HAND_Y}`}
         stroke="#caa25a"
         strokeWidth="6"
