@@ -284,6 +284,9 @@ export function AdminRoom() {
                 scoreA={rope.a}
                 scoreB={rope.b}
                 winner={tugWinner}
+                teamACount={snap.teamA.count}
+                teamBCount={snap.teamB.count}
+                phase={finished ? "final" : "live"}
                 lastScorer={rope.scorer}
                 {...(rope.scorerTeam ? { lastScorerTeam: rope.scorerTeam } : {})}
               />
@@ -311,7 +314,9 @@ export function AdminRoom() {
                   Finished <b>{snap.playersFinished ?? 0}</b> of <b>{snap.playerCount}</b> {playerWord}
                 </span>
                 <span>
-                  Answers locked when every pull is in
+                  {!finished && rope.scorer
+                    ? `${rope.scorer} pulled last`
+                    : "Answers locked when every pull is in"}
                 </span>
               </div>
             </section>

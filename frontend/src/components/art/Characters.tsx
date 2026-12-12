@@ -27,19 +27,21 @@ export const TEAMS = {
 } as const;
 
 const FILE: Record<CharacterPose, string> = {
-  idle: "idle",
+  idle: "ready",
   pull: "pull",
   win: "win",
-  lose: "lose",
+  lose: "slip",
 };
 
+/** Red art belongs to Team A (Rally), blue art to Team B (Scout). */
+const ART_DIR: Record<TeamSide, string> = { A: "red", B: "blue" };
+
 export function characterSrc(team: TeamSide, pose: CharacterPose = "idle"): string {
-  const prefix = team === "A" ? "teamA" : "teamB";
-  return `/tug_of_war_characters/png/${prefix}_${FILE[pose]}.png`;
+  return `/arena/${ART_DIR[team]}/${FILE[pose]}.webp`;
 }
 
 export function avatarSrc(team: TeamSide): string {
-  return `/tug_of_war_characters/png/${team === "A" ? "teamA" : "teamB"}_avatar.png`;
+  return `/arena/${ART_DIR[team]}/avatar.webp`;
 }
 
 export function Character({
@@ -96,7 +98,7 @@ export function TeamTag({ team, children }: { team: TeamSide; children?: ReactNo
 export function Rope({ className = "", alt = "" }: { className?: string; alt?: string }) {
   return (
     <img
-      src="/tug_of_war_characters/svg/rope.svg"
+      src="/arena/rope.webp"
       alt={alt}
       className={`rope-art ${className}`.trim()}
       draggable={false}

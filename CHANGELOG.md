@@ -5,6 +5,14 @@ All notable changes to NIMBUS Arena are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Admin Tug of War arena now uses the supplied stadium illustration as the full
+  stage: 1–5 sprites per side with ready/pull/heave/anchor/slip/win poses, a
+  shared rope at hand height driven by `ropeOffset`, and live scores inside the
+  stadium's score plates. Sprites are normalised to WebP under
+  `frontend/public/arena/`; player routes are untouched.
+
 ### Fixed
 
 - Deploy: added `iam:PassRole` for schedule creation; removed stale `ApiKeyExpiryDays`

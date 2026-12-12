@@ -1,73 +1,159 @@
-import type { CSSProperties } from "react";
-import { Character, Rope } from "../art/Characters";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+
+export type TugSide = "A" | "B";
+export type TugPose = "ready" | "pull" | "heave" | "anchor" | "slip" | "win";
+export type TugPhase = "lobby" | "live" | "final";
 
 interface Props {
+  /** Server rope value, -100…100; positive pulls toward Team B. */
   offset: number;
   scoreA: number;
   scoreB: number;
-  winner: "A" | "B" | null;
-  lastScorer: string;
-  lastScorerTeam?: "A" | "B";
+  winner: TugSide | null;
+  teamACount: number;
+  teamBCount: number;
+  phase: TugPhase;
+  lastScorer?: string;
+  lastScorerTeam?: TugSide;
+}
+
+const POSE_MS = 600;
+const READY_MS = 1400;
+const MAX_PLAYERS = 5;
+/**
+ * Rope travel in percent of stage width per rope-offset unit. A correct answer
+ * moves the offset by 4, so one pull visibly slides the whole squad; the clamp
+ * keeps a lopsided score from shoving either team off stage.
+ */
+const TRAVEL_PER_UNIT = 1.2;
+const MAX_TRAVEL = 13;
+/** Extra pull toward the winner once the game is decided. */
+const WIN_DRAG = 6;
+
+const ART: Record<TugSide, string> = { A: "red", B: "blue" };
+const POSES: TugPose[] = ["ready", "pull", "heave", "anchor", "slip", "win"];
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+function sprite(side: TugSide, pose: TugPose) {
+  return `/arena/${ART[side]}/${pose}.webp`;
 }
 
 /**
- * Admin projector arena. Built from the supplied mascot art and rope; never
- * imported by a player route. `offset` is the server rope value (-100…100,
- * positive pulls toward Team B).
+ * Admin projector arena: the illustrated stadium is the stage, the two mascot
+ * squads stand on the grass, and one rope carries both teams together.
+ * Never imported by a player route (live rope is admin-only per nimbus-rules).
  */
-export function TugArena({ offset, scoreA, scoreB, winner, lastScorer, lastScorerTeam }: Props) {
-  const clamped = Math.max(-100, Math.min(100, offset));
-  const poseFor = (team: "A" | "B") => {
-    if (!winner) return clamped === 0 ? "idle" : clamped > 0 === (team === "B") ? "pull" : "idle";
-    return winner === team ? "win" : "lose";
+export function TugArena({
+  offset,
+  scoreA,
+  scoreB,
+  winner,
+  teamACount,
+  teamBCount,
+  phase,
+  lastScorer,
+  lastScorerTeam,
+}: Props) {
+  const [burst, setBurst] = useState<TugSide | null>(null);
+  const [ready, setReady] = useState(true);
+  const prevOffset = useRef(offset);
+  const burstTimer = useRef<number | null>(null);
+
+  /* Beat of READY when the host lifts the rope before the first pull. */
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(false), READY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const delta = offset - prevOffset.current;
+    prevOffset.current = offset;
+    if (winner || delta === 0) return;
+    setReady(false);
+    setBurst(delta > 0 ? "B" : "A");
+    if (burstTimer.current) window.clearTimeout(burstTimer.current);
+    burstTimer.current = window.setTimeout(() => setBurst(null), POSE_MS);
+  }, [offset, winner]);
+
+  useEffect(() => () => {
+    if (burstTimer.current) window.clearTimeout(burstTimer.current);
+  }, []);
+
+  useEffect(() => {
+    for (const side of ["A", "B"] as const) {
+      for (const pose of POSES) {
+        const image = new Image();
+        image.src = sprite(side, pose);
+      }
+    }
+  }, []);
+
+  const countA = clamp(Math.round(teamACount), 0, MAX_PLAYERS);
+  const countB = clamp(Math.round(teamBCount), 0, MAX_PLAYERS);
+  const clamped = clamp(offset, -100, 100);
+  const drag = winner === "A" ? -WIN_DRAG : winner === "B" ? WIN_DRAG : 0;
+  const worldX = clamp(clamped * TRAVEL_PER_UNIT, -MAX_TRAVEL, MAX_TRAVEL) + drag;
+  const winnerCounter = winner === "A" ? WIN_DRAG : winner === "B" ? -WIN_DRAG : 0;
+
+  const poseFor = (side: TugSide, index: number, count: number): TugPose => {
+    if (winner) return winner === side ? "win" : "slip";
+    if (burst) return burst === side ? "heave" : "slip";
+    if (phase === "lobby" || ready) return "ready";
+    return count >= 2 && index === count - 1 ? "anchor" : "pull";
   };
-  const knotLeft = `${50 + clamped / 2}%`;
-  const style = { "--rope-offset": `${clamped}` } as CSSProperties;
+
+  const team = (side: TugSide, count: number) => (
+    <div
+      className={`tow-team tow-team-${side.toLowerCase()} ${winner === side ? "is-winner" : ""} ${
+        winner && winner !== side ? "is-loser" : ""
+      }`}
+      style={{ "--counter": `${winnerCounter}%` } as CSSProperties}
+      aria-hidden="true"
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <img
+          key={`${side}-${index}`}
+          className="tow-player"
+          src={sprite(side, poseFor(side, index, count))}
+          alt=""
+          draggable={false}
+          style={{ "--i": index, zIndex: count - index } as CSSProperties}
+        />
+      ))}
+    </div>
+  );
+
+  const status = winner
+    ? `Team ${winner} wins the rope`
+    : lastScorer
+      ? `${lastScorer}${lastScorerTeam ? ` for Team ${lastScorerTeam}` : ""} pulled last`
+      : "Waiting for the first pull";
 
   return (
-    <div className={`tug-arena ${winner ? "is-decided" : ""}`} style={style}>
-      <div className="tug-crowd" aria-hidden="true">
-        {Array.from({ length: 18 }, (_, i) => (
-          <span key={i} />
-        ))}
-      </div>
-      <div className="tug-stage">
-        <div className="tug-team tug-team-a">
-          <div className="tug-scoreline">
-            <span className="tug-dot" aria-hidden="true" />
-            Team A
-          </div>
-          <Character team="A" pose={poseFor("A")} className="tug-character" eager />
-          <div className="tug-points">{scoreA}</div>
-        </div>
+    <div className="tow-stage" role="group" aria-label="Tug of war arena">
+      <img className="tow-bg" src="/arena/stadium.jpg" alt="" draggable={false} aria-hidden="true" />
 
-        <div className="tug-rope" aria-hidden="true">
-          <Rope className="tug-rope-art" />
-          <span className="tug-knot" style={{ left: knotLeft }} />
-          <span className="tug-mark tug-mark-left" />
-          <span className="tug-mark tug-mark-right" />
-        </div>
-
-        <div className="tug-team tug-team-b">
-          <div className="tug-scoreline">
-            <span className="tug-dot" aria-hidden="true" />
-            Team B
-          </div>
-          <Character team="B" pose={poseFor("B")} className="tug-character" eager />
-          <div className="tug-points">{scoreB}</div>
-        </div>
-      </div>
-
-      <div className="tug-footer">
-        <span className="tug-last">
-          {winner
-            ? `Team ${winner} takes the rope`
-            : lastScorer
-              ? `${lastScorer}${lastScorerTeam ? ` (Team ${lastScorerTeam})` : ""} pulled last`
-              : "Every correct answer pulls the rope"}
+      <div className="tow-score tow-score-a" aria-hidden="true">
+        <span key={scoreA} className="tow-score-num">
+          {scoreA}
         </span>
-        <span className="tug-tugline">Rope {Math.round(clamped)}</span>
       </div>
+      <div className="tow-score tow-score-b" aria-hidden="true">
+        <span key={scoreB} className="tow-score-num">
+          {scoreB}
+        </span>
+      </div>
+
+      <div className="tow-world" style={{ transform: `translate3d(${worldX}%, 0, 0)` }}>
+        {team("A", countA)}
+        {team("B", countB)}
+        <img className="tow-rope" src="/arena/rope.webp" alt="" draggable={false} aria-hidden="true" />
+      </div>
+
+      <p className="sr-only" aria-live="polite">
+        {status}. Team A {scoreA}, Team B {scoreB}.
+      </p>
     </div>
   );
 }

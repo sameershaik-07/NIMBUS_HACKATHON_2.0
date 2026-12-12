@@ -14,7 +14,7 @@ import {
 import { PageHeader } from "../components/site/PageHeader";
 import { DemoBar } from "../components/site/DemoBar";
 import { DemoRecovery } from "../components/site/DemoRecovery";
-import { Character, TEAMS } from "../components/art/Characters";
+import { Character, TEAMS, avatarSrc } from "../components/art/Characters";
 import { QuestionBankSchema, type GameType, type OptionKey } from "../../../shared/types";
 import { ApiError, api, clearAdminJwt, loadAdminJwt, saveAdminJwt } from "../lib/api";
 import {
@@ -623,8 +623,8 @@ export function Admin() {
                   )}
                   <div className="team-cap-note">
                     <span className="team-cap-avatars">
-                      <img src="/tug_of_war_characters/png/teamA_avatar.png" alt="" />
-                      <img src="/tug_of_war_characters/png/teamB_avatar.png" alt="" />
+                      <img src={avatarSrc("A")} alt="" />
+                      <img src={avatarSrc("B")} alt="" />
                     </span>
                     <span>Teams are capped at 5 players per side by the server.</span>
                   </div>
@@ -800,14 +800,14 @@ export function Admin() {
           <section className="admin-side-card admin-side-teams">
             <p className="eyebrow">The two sides</p>
             <div className="admin-team-row">
-              <img src="/tug_of_war_characters/png/teamA_avatar.png" alt="" />
+              <img src={avatarSrc("A")} alt="" />
               <div>
                 <strong>{TEAMS.A.name}</strong>
                 <span>{TEAMS.A.mascot} · red corner</span>
               </div>
             </div>
             <div className="admin-team-row">
-              <img src="/tug_of_war_characters/png/teamB_avatar.png" alt="" />
+              <img src={avatarSrc("B")} alt="" />
               <div>
                 <strong>{TEAMS.B.name}</strong>
                 <span>{TEAMS.B.mascot} · blue corner</span>
