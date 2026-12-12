@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { TugRopeSvg } from "./TugRopeSvg";
+import { TugRopeSvg, MID_X, RALLY_LINE_X, SCOUT_LINE_X } from "./TugRopeSvg";
 
 export type TugSide = "A" | "B";
 export type TugPose = "ready" | "pull" | "heave" | "anchor" | "slip" | "win";
@@ -101,6 +101,12 @@ export function TugArena({
   const clamped = clamp(offset, -100, 100);
   const drag = winner === "A" ? -WIN_DRAG : winner === "B" ? WIN_DRAG : 0;
   const worldX = clamp(clamped * TRAVEL_PER_UNIT, -MAX_TRAVEL, MAX_TRAVEL) + drag;
+  /**
+   * The ribbon must cross the winning team's line: slide the cord (not the
+   * squads) the remaining distance from the rope midpoint to that line.
+   */
+  const lineX = winner === "A" ? RALLY_LINE_X : winner === "B" ? SCOUT_LINE_X : MID_X;
+  const finalSlide = winner ? lineX - (MID_X + worldX * 16) : 0;
   const winnerCounter = winner === "A" ? -WIN_SURGE : winner === "B" ? WIN_SURGE : 0;
 
   const poseFor = (side: TugSide, index: number, count: number): TugPose => {
@@ -155,7 +161,7 @@ export function TugArena({
       <div className="tow-world" style={{ transform: `translate3d(${worldX}%, 0, 0)` }}>
         {team("A", countA)}
         {team("B", countB)}
-        <TugRopeSvg offset={clamped} countA={countA} countB={countB} burst={burst} phase={phase} />
+        <TugRopeSvg offset={clamped} countA={countA} countB={countB} burst={burst} phase={phase} finalSlide={finalSlide} />
       </div>
 
       <p className="sr-only" aria-live="polite">
