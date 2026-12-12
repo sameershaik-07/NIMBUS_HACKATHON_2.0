@@ -106,7 +106,10 @@ export function TugArena({
    * squads) the remaining distance from the rope midpoint to that line.
    */
   const lineX = winner === "A" ? RALLY_LINE_X : winner === "B" ? SCOUT_LINE_X : MID_X;
-  const finalSlide = winner ? lineX - (MID_X + worldX * 16) : 0;
+  // The cord already drifts with the lead (world + follow + progressive
+  // heave), so the whistle only needs the small residual to the line.
+  const pull = clamped / 100;
+  const finalSlide = winner ? lineX - (MID_X + worldX * 16 + pull * 60 + pull * 200) : 0;
   const winnerCounter = winner === "A" ? -WIN_SURGE : winner === "B" ? WIN_SURGE : 0;
 
   const poseFor = (side: TugSide, index: number, count: number): TugPose => {
