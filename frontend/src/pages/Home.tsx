@@ -313,8 +313,9 @@ export function Home() {
           <div className="footer-brand">
             <Brand />
             <p>
-              Two campus games, one shared arena. Built serverless for NIMBUS Buildathon 2.0 —
-              projector on the wall, phones in every hand.
+              Two campus games, one shared arena. Live rooms, instant scoring,
+              and a projector view the whole hall can follow — no apps, no
+              accounts, just play.
             </p>
           </div>
           <div className="footer-col">
@@ -336,7 +337,7 @@ export function Home() {
           </div>
         </div>
         <div className="shell footer-bottom">
-          <span>NIMBUS Arena · Buildathon 2.0</span>
+          <span>NIMBUS Arena · Tug. Quiz. Glory.</span>
           <span>Rally and Scout are original mascots.</span>
         </div>
       </footer>
