@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight, QrCode, Smartphone, Trophy, Users, Zap } from
 import { SiteNav } from "../components/site/SiteNav";
 import { DemoBar } from "../components/site/DemoBar";
 import { Brand } from "../components/site/Brand";
-import { Character, TEAMS, TeamAvatar } from "../components/art/Characters";
+import { Character } from "../components/art/Characters";
 
 /**
  * Rope threaded through the mascots' fists (coordinates are % of the
@@ -152,9 +152,6 @@ export function Home() {
             </div>
 
             <div className="hero-stage" aria-label="Rally and Scout pulling a rope">
-              <div className="hero-stage-wordmark">
-                <img src="/tow.png" alt="Tug of War" />
-              </div>
               <div className="hero-pull-scene">
                 <img
                   src="/hero-tug-duel.jpg"
@@ -164,15 +161,6 @@ export function Home() {
                   loading="eager"
                   decoding="async"
                 />
-              </div>
-              <div className="hero-stage-footer">
-                <span className="hero-stage-team hero-stage-team-a">
-                  <TeamAvatar team="A" size={30} /> {TEAMS.A.name}
-                </span>
-                <span className="hero-stage-versus">versus</span>
-                <span className="hero-stage-team hero-stage-team-b">
-                  <TeamAvatar team="B" size={30} /> {TEAMS.B.name}
-                </span>
               </div>
             </div>
           </div>
