@@ -8,9 +8,9 @@ import { Character, TEAMS, TeamAvatar } from "../components/art/Characters";
 
 /**
  * Rope threaded through the mascots' fists (coordinates are % of the
- * scene box). Same braid language as the admin arena — dark cord, braid
- * dash, highlight and a small pink bow at the centre — drawn over the
- * characters so it reads as held, not pasted beside them.
+ * scene box). Slim natural braid sized to the gloves, with a mini
+ * Rally-style headband tied at the centre — red band, gold stripe and
+ * side tails. Drawn over the characters so it reads as held.
  */
 function PullRope({
   a,
@@ -30,45 +30,23 @@ function PullRope({
   const cy = (ay + by) / 2 + sag * 0.5;
   return (
     <svg className="scene-rope" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <path d={d} stroke="#5b3d1e" strokeWidth="2.3" fill="none" strokeLinecap="round" opacity="0.95" />
-      <path d={d} stroke="#7a5227" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-      <path d={d} stroke="#caa25a" strokeWidth="0.9" fill="none" strokeLinecap="round" strokeDasharray="2.4 1.5" />
-      <path d={d} stroke="#f0d49a" strokeWidth="0.35" fill="none" strokeLinecap="round" opacity="0.8" />
-      <ellipse cx={ax} cy={ay} rx="1.7" ry="1.2" fill="#5b3d1e" />
-      <ellipse cx={bx} cy={by} rx="1.7" ry="1.2" fill="#5b3d1e" />
+      <path d={d} stroke="#4a3018" strokeWidth="1.7" fill="none" strokeLinecap="round" opacity="0.95" />
+      <path d={d} stroke="#6e4f28" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+      <path d={d} stroke="#caa25a" strokeWidth="0.7" fill="none" strokeLinecap="round" strokeDasharray="2.2 1.6" />
+      <path d={d} stroke="#f0d49a" strokeWidth="0.28" fill="none" strokeLinecap="round" opacity="0.8" />
+      <ellipse cx={ax} cy={ay} rx="1.3" ry="0.9" fill="#4a3018" />
+      <ellipse cx={bx} cy={by} rx="1.3" ry="0.9" fill="#4a3018" />
       <g transform={`translate(${cx} ${cy}) scale(0.62)`}>
         <path
-          d="M -1.5 0.5 L -4.5 0 L -6 7.5 L -4 7 L -2.5 8.5 L -1 6.5 Z"
-          fill="#f06292"
-          stroke="#ad1457"
-          strokeWidth="0.45"
+          d="M -5 0 L -11 -3 L -10 1 L -11 5 L -5 4 Z"
+          fill="#d63b3b"
+          stroke="#a02323"
+          strokeWidth="0.7"
           strokeLinejoin="round"
         />
-        <path
-          d="M 1.5 0.5 L 4.5 0 L 6 7.5 L 4 7 L 2.5 8.5 L 1 6.5 Z"
-          fill="#f06292"
-          stroke="#ad1457"
-          strokeWidth="0.45"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M -1 -1.5 C -5 -6, -9 -6, -10 -2.5 C -10.5 0.5, -6 2.5, -1 1.5 Z"
-          fill="#f06292"
-          stroke="#ad1457"
-          strokeWidth="0.55"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M 1 -1.5 C 5 -6, 9 -6, 10 -2.5 C 10.5 0.5, 6 2.5, 1 1.5 Z"
-          fill="#f06292"
-          stroke="#ad1457"
-          strokeWidth="0.55"
-          strokeLinejoin="round"
-        />
-        <rect x="-3.5" y="-2.5" width="7" height="5" rx="2.2" fill="#c2185b" />
-        <rect x="-3.5" y="-2.5" width="7" height="2" rx="1" fill="#f06292" opacity="0.8" />
-        <circle cx="0" cy="-1" r="2" fill="#e91e63" stroke="#ad1457" strokeWidth="0.55" />
-        <circle cx="-0.6" cy="-1.6" r="0.65" fill="#f8bbd0" />
+        <rect x="-5" y="-3" width="12" height="6" rx="3" fill="#d63b3b" />
+        <rect x="-5" y="-3" width="12" height="2" rx="1" fill="#f2b73c" />
+        <circle cx="-5" cy="0.5" r="1.8" fill="#d63b3b" stroke="#a02323" strokeWidth="0.7" />
       </g>
     </svg>
   );
