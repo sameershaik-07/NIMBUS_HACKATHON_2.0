@@ -1170,6 +1170,18 @@
   background: var(--paper-sunk);
 }
 
+/* Avatar crops are tight headshots with the face off-centre (red bleeds
+   right/bottom, blue bleeds left/bottom — measured content boxes). Reframe
+   each inside its circle so the whole head shows: transform only, layout
+   and box size unchanged. */
+.team-avatar-a {
+  transform: translate(-14%, -9%) scale(0.75);
+}
+
+.team-avatar-b {
+  transform: translate(19%, -8%) scale(0.75);
+}
+
 .team-pick {
   display: flex;
   align-items: center;
