@@ -156,15 +156,15 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
       return best;
     };
 
-    const draw = (pullShift: number, slide: number) => {
+    const draw = (pullShift: number, prog: number, slide: number) => {
       const st = stateRef.current;
       const gripXs: number[] = [];
       for (let i = 0; i < count(st.countA); i++) gripXs.push(GRIP_X(st.countA, "A", i));
       for (let i = 0; i < count(st.countB); i++) gripXs.push(GRIP_X(st.countB, "B", i));
 
-      // Cord slides extra at full time so the ribbon crosses the winning
-      // team's line; grips stay on the hands, so the braid slips through.
-      const cordShift = pullShift + slide;
+      // Cord travel: squad-follow shift plus progressive heave plus the
+      // final cross. Grips stay on the hands, so the braid slips through.
+      const cordShift = pullShift + prog + slide;
       // Smooth path through the points (midpoint quadratics).
       let d = `M ${(baseX[0] + cordShift).toFixed(1)} ${y[0].toFixed(1)}`;
       for (let i = 1; i < N - 1; i++) {
@@ -188,7 +188,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
       });
 
       // Red ribbon rides the exact rope midpoint (fractional index 11.5).
-      ribbon.setAttribute("transform", `translate(${(MID_X + pullShift + slide).toFixed(1)} ${HAND_Y})`);
+      ribbon.setAttribute("transform", `translate(${(MID_X + pullShift + prog + slide).toFixed(1)} ${HAND_Y})`);
 
       // Hide unused grip ellipses.
       for (let k = gripXs.length; k < ellipses.length; k++) {
@@ -197,6 +197,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
     };
 
     let current = offset;
+    let prog = 0;
     let slide = 0;
     let raf = 0;
     let last = performance.now();
@@ -223,8 +224,13 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
       const tension = st.burst ? 1 : Math.min(1, Math.abs(pull) * 0.6);
       const sag = st.phase === "lobby" ? 16 : 14 - tension * 10;
       const pullShift = pull * 60;
-      // Heavier feel for the winning heave: eases toward the line cross.
-      slide += (clamp(st.finalSlide, -700, 700) - slide) * Math.min(1, dt * 1.8);
+      // Progressive heave: the cord slips through the grips as the lead
+      // grows, so the ribbon drifts toward the winning line all game long
+      // instead of snapping there at the whistle.
+      const progTarget = pull * 200;
+      prog += (progTarget - prog) * Math.min(1, dt * 5);
+      // Final cross: slow and heavy, only the last stretch to the line.
+      slide += (clamp(st.finalSlide, -700, 700) - slide) * Math.min(1, dt * 0.9);
 
       const gripXs: number[] = [];
       for (let i = 0; i < count(st.countA); i++) gripXs.push(GRIP_X(st.countA, "A", i));
@@ -277,7 +283,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
         }
       }
 
-      draw(pullShift, slide);
+      draw(pullShift, prog, slide);
       raf = requestAnimationFrame(frame);
     };
 
@@ -309,8 +315,10 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
   // late snapshot backfill still lands the cord on the smoothed offset.
   // No loop, no refs needed — the effect above returns early.
   if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const shift = ropeShift(offset);
-    const d = restRopeD(shift + finalSlide);
+    const pull = clamp(offset, -100, 100) / 100;
+    const shift = pull * 60;
+    const progT = pull * 200;
+    const d = restRopeD(shift + progT + finalSlide);
     const gripXs: number[] = [];
     for (let i = 0; i < Math.min(5, Math.max(0, Math.round(countA))); i++) gripXs.push(GRIP_X(countA, "A", i) + shift);
     for (let i = 0; i < Math.min(5, Math.max(0, Math.round(countB))); i++) gripXs.push(GRIP_X(countB, "B", i) + shift);
@@ -325,7 +333,7 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
             <ellipse key={k} cx={k < gripXs.length ? gripXs[k] : -100} cy={HAND_Y} rx="14" ry="9" />
           ))}
         </g>
-        <RibbonMark transform={`translate(${800 + shift + finalSlide} ${HAND_Y})`} />
+        <RibbonMark transform={`translate(${800 + shift + progT + finalSlide} ${HAND_Y})`} />
       </svg>
     );
   }
