@@ -751,7 +751,6 @@
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--r-sm);
 }
 
 .game-card-quiz .game-card-visual {
