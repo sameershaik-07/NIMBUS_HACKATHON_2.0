@@ -310,14 +310,18 @@ export function AdminRoom() {
                 </article>
               </div>
               <div className="arena-progress-row">
-                <span>
-                  Finished <b>{snap.playersFinished ?? 0}</b> of <b>{snap.playerCount}</b> {playerWord}
-                </span>
-                <span>
-                  {!finished && rope.scorer
-                    ? `${rope.scorer} pulled last`
-                    : "Answers locked when every pull is in"}
-                </span>
+                {finished ? (
+                  <span>Final result is on the board</span>
+                ) : (
+                  <>
+                    <span>
+                      Finished <b>{snap.playersFinished ?? 0}</b> of <b>{snap.playerCount}</b> {playerWord}
+                    </span>
+                    <span>
+                      {rope.scorer ? `${rope.scorer} pulled last` : "Answers locked when every pull is in"}
+                    </span>
+                  </>
+                )}
               </div>
             </section>
           )}

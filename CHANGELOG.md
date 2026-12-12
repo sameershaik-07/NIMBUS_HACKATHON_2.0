@@ -15,6 +15,8 @@ All notable changes to NIMBUS Arena are documented here. Format follows
 
 ### Fixed
 
+- Admin tug finale no longer shows the live `Finished 0 of N` progress line after
+  the game ends; it reads `Final result is on the board`.
 - Deploy: added `iam:PassRole` for schedule creation; removed stale `ApiKeyExpiryDays`
   override; budget alarm email is now the `NotificationEmail` parameter.
 - Scoring: `A#` answers carry TTL; tug double-finish overcount closed; duplicate-submit
