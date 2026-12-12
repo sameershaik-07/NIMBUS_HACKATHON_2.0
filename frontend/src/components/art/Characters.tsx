@@ -82,7 +82,7 @@ export function TeamAvatar({
     <img
       src={avatarSrc(team)}
       alt={`${TEAMS[team].name} mascot`}
-      className={`team-avatar ${className}`.trim()}
+      className={`team-avatar team-avatar-${team.toLowerCase()} ${className}`.trim()}
       width={size}
       height={size}
       style={{ width: size, height: size }}
