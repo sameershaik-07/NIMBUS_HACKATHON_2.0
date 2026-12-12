@@ -110,13 +110,15 @@
 }
 
 /* Both sprite sets are authored facing the centre — red looks right, blue
-   looks left. Never mirror the blue art; its stance already pulls inward. */
+   looks left. Never mirror the blue art; its stance already pulls inward.
+   Front gap is 10.8% and the winner drag is 3%, so the final whistle leaves
+   ~64 px of daylight between the lead pair instead of merging them. */
 .tow-team-a .tow-player {
-  left: calc(46.6% - var(--i) * 7.05% - 4.9%);
+  left: calc(44.6% - var(--i) * 7.05% - 4.9%);
 }
 
 .tow-team-b .tow-player {
-  left: calc(53.4% + var(--i) * 7.05% - 4.9%);
+  left: calc(55.4% + var(--i) * 7.05% - 4.9%);
 }
 
 /* The winning squad leaps in a wave while the losers are dragged away. */
