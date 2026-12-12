@@ -23,6 +23,19 @@ jobs:
       - name: Enforce conventional PR titles
         if: github.event_name == 'pull_request'
         uses: amannn/action-semantic-pull-request@v5
+        with:
+          types: |
+            feat
+            fix
+            docs
+            style
+            refactor
+            perf
+            build
+            ci
+            infra
+            chore
+            revert
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Install shared workspace
