@@ -1,15 +1,26 @@
 name: deploy-frontend
 
-# Manual SPA deploy: build the Vite app, sync to the SAM SiteBucket,
-# invalidate CloudFront. Backend CORS already allows the SiteCDN origin
-# after Phase B pass 2. Run from the Actions tab when the app changes.
+# Auto SPA deploy: build the Vite app, sync to the SAM SiteBucket,
+# invalidate CloudFront. Runs on every push to main that touches
+# frontend/**, plus manual Run from the Actions tab.
+# Backend CORS already allows the SiteCDN origin.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: production-frontend
+      cancel-in-progress: false
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
