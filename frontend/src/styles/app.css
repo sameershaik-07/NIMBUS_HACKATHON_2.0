@@ -553,6 +553,12 @@
   pointer-events: none;
 }
 
+.hero-duel-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .hero-character {
   position: relative;
   z-index: 3;

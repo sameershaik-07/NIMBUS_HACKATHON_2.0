@@ -156,10 +156,14 @@ export function Home() {
                 <img src="/tow.png" alt="Tug of War" />
               </div>
               <div className="hero-pull-scene">
-                <Character team="A" pose="pull" className="hero-character hero-character-a" eager />
-                <div className="hero-rope-wrap" aria-hidden="true" />
-                <PullRope a={[44, 60]} b={[61, 60]} />
-                <Character team="B" pose="pull" className="hero-character hero-character-b" eager />
+                <img
+                  src="/hero-tug-duel.jpg"
+                  alt="Rally and Scout pulling the tug of war rope"
+                  className="hero-duel-art"
+                  draggable={false}
+                  loading="eager"
+                  decoding="async"
+                />
               </div>
               <div className="hero-stage-footer">
                 <span className="hero-stage-team hero-stage-team-a">
