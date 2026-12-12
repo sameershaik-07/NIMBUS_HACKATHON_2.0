@@ -741,6 +741,8 @@
 }
 
 .game-card-tug .game-card-visual {
+  padding: 0;
+  aspect-ratio: 2 / 1;
   background:
     radial-gradient(circle at 20% 10%, var(--red-wash) 0 28%, transparent 28.5%),
     radial-gradient(circle at 80% 16%, var(--blue-wash) 0 28%, transparent 28.5%),
@@ -748,9 +750,11 @@
 }
 
 .game-card-art {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: cover;
 }
 
 .game-card-quiz .game-card-visual {

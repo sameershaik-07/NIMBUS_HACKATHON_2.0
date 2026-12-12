@@ -41,6 +41,7 @@
 | 69 | `frontend/src/pages/Home.tsx` | Removed the redundant hero wordmark + team-badge footer (the duel illustration carries its own logo and badges); hero is now just the artwork. |
 | 70 | `frontend/src/pages/Home.tsx`, `frontend/src/styles/app.css`, `frontend/public/game-tug-duel.jpg` | Tug game-card visual replaced wholesale with the owner's pull illustration (full-bleed art, original kept in Downloads); removed the now-unused `PullRope` overlay component. |
 | 71 | `frontend/src/styles/app.css` | Tug card art: dropped our extra corner radius — the illustration carries its own rounded frame, which was doubling up and clashing at the card corners. |
+| 72 | `frontend/src/styles/app.css` | Tug card visual: art now fills the box edge-to-edge (padding removed, 2:1 aspect, absolute cover) instead of floating in padding. Verified desktop + 390 px, no overflow. |
 | 1 | `backend/template.yaml` (StartFn/NextFn) | `LOCK_FN_ARN` now points at `SchedulerLockFn`, not HTTP-shaped `LockFn` |
 | 2 | `backend/template.yaml` (EventApi) | Added `AwsRegion` to Cognito config |
 | 3 | `backend/src/handlers/schedulerLock.ts` | Removed dead imports/`void` block |
