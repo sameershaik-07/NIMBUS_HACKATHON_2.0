@@ -4,53 +4,6 @@ import { ArrowRight, ArrowUpRight, QrCode, Smartphone, Trophy, Users, Zap } from
 import { SiteNav } from "../components/site/SiteNav";
 import { DemoBar } from "../components/site/DemoBar";
 import { Brand } from "../components/site/Brand";
-import { Character } from "../components/art/Characters";
-
-/**
- * Rope threaded through the mascots' fists (coordinates are % of the
- * scene box). Slim natural braid sized to the gloves, with a mini
- * Rally-style headband tied at the centre — red band, gold stripe and
- * side tails. Drawn over the characters so it reads as held.
- */
-function PullRope({
-  a,
-  b,
-  sag = 1.6,
-}: {
-  a: readonly [number, number];
-  b: readonly [number, number];
-  sag?: number;
-}) {
-  const [ax, ay] = a;
-  const [bx, by] = b;
-  const mx = (ax + bx) / 2;
-  const my = (ay + by) / 2 + sag;
-  const d = `M ${ax - 13} ${ay + 0.4} Q ${mx} ${my} ${bx + 13} ${by + 0.4}`;
-  const cx = mx;
-  const cy = (ay + by) / 2 + sag * 0.5;
-  return (
-    <svg className="scene-rope" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <path d={d} stroke="#4a3018" strokeWidth="1.7" fill="none" strokeLinecap="round" opacity="0.95" />
-      <path d={d} stroke="#6e4f28" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-      <path d={d} stroke="#caa25a" strokeWidth="0.7" fill="none" strokeLinecap="round" strokeDasharray="2.2 1.6" />
-      <path d={d} stroke="#f0d49a" strokeWidth="0.28" fill="none" strokeLinecap="round" opacity="0.8" />
-      <ellipse cx={ax} cy={ay} rx="1.3" ry="0.9" fill="#4a3018" />
-      <ellipse cx={bx} cy={by} rx="1.3" ry="0.9" fill="#4a3018" />
-      <g transform={`translate(${cx} ${cy}) scale(0.62)`}>
-        <path
-          d="M -5 0 L -11 -3 L -10 1 L -11 5 L -5 4 Z"
-          fill="#d63b3b"
-          stroke="#a02323"
-          strokeWidth="0.7"
-          strokeLinejoin="round"
-        />
-        <rect x="-5" y="-3" width="12" height="6" rx="3" fill="#d63b3b" />
-        <rect x="-5" y="-3" width="12" height="2" rx="1" fill="#f2b73c" />
-        <circle cx="-5" cy="0.5" r="1.8" fill="#d63b3b" stroke="#a02323" strokeWidth="0.7" />
-      </g>
-    </svg>
-  );
-}
 
 const STEPS = [
   {
@@ -192,10 +145,14 @@ export function Home() {
             <div className="game-grid">
               <article className="game-card game-card-tug">
                 <div className="game-card-visual">
-                  <Character team="A" pose="pull" className="game-card-character is-a" />
-                  <div className="game-card-rope" aria-hidden="true" />
-                  <PullRope a={[40, 70]} b={[63, 73]} sag={2} />
-                  <Character team="B" pose="pull" className="game-card-character is-b" />
+                  <img
+                    src="/game-tug-duel.jpg"
+                    alt="Rally and Scout pulling the tug of war rope"
+                    className="game-card-art"
+                    draggable={false}
+                    loading="lazy"
+                    decoding="async"
+                  />
                 </div>
                 <div className="game-card-body">
                   <span className="game-card-tag">
