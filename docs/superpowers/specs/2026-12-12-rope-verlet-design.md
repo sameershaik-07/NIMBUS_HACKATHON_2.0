@@ -1,6 +1,6 @@
 # Rope verlet (Option A) — short design
 
-Date: 2026-12-12 · Status: awaiting approval · Branch: `fix/tug-facing-rope-scale`
+Date: 2026-12-12 · Status: approved + built · Branch: `fix/tug-facing-rope-scale`
 
 ## Intent / why
 Replace the flat `rope.webp` image in the admin Tug arena with a rope that looks held and pulled: threaded through each mascot's hands, with natural sag between grips, tension snap on each correct answer, and a settled hang at rest. Owner picked Option A from the 3-way mockup and flagged the mock rope sat above heads — it must sit in hands.
