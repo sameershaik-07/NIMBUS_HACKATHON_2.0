@@ -97,13 +97,28 @@ export function TeamTag({ team, children }: { team: TeamSide; children?: ReactNo
 
 export function Rope({ className = "", alt = "" }: { className?: string; alt?: string }) {
   return (
-    <img
-      src="/arena/rope.webp"
-      alt={alt}
+    <svg
+      viewBox="0 0 200 20"
+      preserveAspectRatio="none"
       className={`rope-art ${className}`.trim()}
-      draggable={false}
+      role={alt ? "img" : undefined}
+      aria-label={alt || undefined}
       aria-hidden={alt ? undefined : true}
-    />
+    >
+      <line x1="2" y1="10" x2="198" y2="10" stroke="#3a2410" strokeWidth="9" strokeLinecap="round" opacity="0.9" />
+      <line x1="2" y1="10" x2="198" y2="10" stroke="#7a5227" strokeWidth="6" strokeLinecap="round" />
+      <line
+        x1="2"
+        y1="10"
+        x2="198"
+        y2="10"
+        stroke="#caa25a"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeDasharray="9 5"
+      />
+      <line x1="2" y1="8.5" x2="198" y2="8.5" stroke="#f0d49a" strokeWidth="1.2" strokeLinecap="round" opacity="0.8" />
+    </svg>
   );
 }
 
