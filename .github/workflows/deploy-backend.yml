@@ -1,14 +1,22 @@
 name: deploy-backend
 
-# Manual backend deploy. Requires secrets on the `production` environment:
+# Auto backend deploy on push to main (backend/shared) + manual dispatch.
+# Requires secrets on the `production` environment:
 # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, SAM_ARTIFACT_BUCKET
+# Optional vars on `production`: FRONTEND_BASE_URL (falls back to live CloudFront URL).
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'shared/**'
+      - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
     inputs:
       frontend_base_url:
         description: Public site URL (CORS + join links)
-        required: true
-        default: https://nimbus-arena.example.com
+        required: false
+        default: https://de5hg6our9u2p.cloudfront.net
 
 jobs:
   deploy:
@@ -28,6 +36,8 @@ jobs:
       - working-directory: shared
         run: npm ci
       - working-directory: backend
+        env:
+          FRONTEND_BASE_URL: ${{ inputs.frontend_base_url || vars.FRONTEND_BASE_URL || 'https://de5hg6our9u2p.cloudfront.net' }}
         run: |
           npm ci
           npm run build
@@ -36,4 +46,4 @@ jobs:
             --stack-name nimbus-arena-dev \
             --s3-bucket "${{ secrets.SAM_ARTIFACT_BUCKET }}" \
             --capabilities CAPABILITY_IAM \
-            --parameter-overrides "FrontendBaseUrl=${{ inputs.frontend_base_url }}"
+            --parameter-overrides "FrontendBaseUrl=$FRONTEND_BASE_URL"
