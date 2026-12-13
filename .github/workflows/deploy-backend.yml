@@ -14,14 +14,17 @@ on:
   workflow_dispatch:
     inputs:
       frontend_base_url:
-        description: Public site URL (CORS + join links)
+        description: Public site URL override (CORS + join links); empty uses vars.FRONTEND_BASE_URL
         required: false
-        default: https://de5hg6our9u2p.cloudfront.net
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,7 +40,7 @@ jobs:
         run: npm ci
       - working-directory: backend
         env:
-          FRONTEND_BASE_URL: ${{ inputs.frontend_base_url || vars.FRONTEND_BASE_URL || 'https://de5hg6our9u2p.cloudfront.net' }}
+          FRONTEND_BASE_URL: ${{ vars.FRONTEND_BASE_URL || inputs.frontend_base_url || 'https://de5hg6our9u2p.cloudfront.net' }}
         run: |
           npm ci
           npm run build

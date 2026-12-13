@@ -9,15 +9,17 @@ on:
     branches: [main]
     paths:
       - 'frontend/**'
+      - 'shared/**'
       - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     concurrency:
-      group: production-frontend
+      group: production
       cancel-in-progress: false
     permissions:
       contents: read
@@ -33,34 +35,41 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          # Region is pinned: the whole stack (Status.md, samconfig) lives in ap-south-1.
-          # (Previously secrets.AWS_REGION, which was never set — the run failed with
-          # "Input required and not supplied: aws-region".)
+          # Region is pinned to match samconfig.toml and the deployed stack.
+          # The backend deploy uses secrets.AWS_REGION for the same region.
           aws-region: ap-south-1
       - name: Install shared dependencies
         working-directory: shared
         run: npm ci
       - run: npm ci
+      - name: Read stack outputs
+        run: |
+          set -euo pipefail
+          OUT=$(aws cloudformation describe-stacks --stack-name nimbus-arena-dev \
+            --query 'Stacks[0].Outputs' --output json)
+          for key in HttpApiUrl EventHttpDomain EventRealtimeDomain UserPoolId UserPoolClientId SiteBucket SiteDistributionId; do
+            value=$(echo "$OUT" | jq -r --arg k "$key" '.[] | select(.OutputKey == $k) | .OutputValue')
+            if [ -z "$value" ] || [ "$value" = "None" ]; then
+              echo "::error::Missing $key output on nimbus-arena-dev"
+              exit 1
+            fi
+            case "$key" in
+              HttpApiUrl) echo "VITE_HTTP_API=$value" >> "$GITHUB_ENV" ;;
+              EventHttpDomain) echo "VITE_EVENT_HTTP=$value" >> "$GITHUB_ENV" ;;
+              EventRealtimeDomain) echo "VITE_EVENT_REALTIME=$value" >> "$GITHUB_ENV" ;;
+              UserPoolId) echo "VITE_COGNITO_USER_POOL_ID=$value" >> "$GITHUB_ENV" ;;
+              UserPoolClientId) echo "VITE_COGNITO_CLIENT_ID=$value" >> "$GITHUB_ENV" ;;
+              SiteBucket) echo "SITE_BUCKET=$value" >> "$GITHUB_ENV" ;;
+              SiteDistributionId) echo "DIST_ID=$value" >> "$GITHUB_ENV" ;;
+            esac
+          done
       - run: npm run build
         env:
-          VITE_HTTP_API: ${{ secrets.VITE_HTTP_API }}
-          VITE_EVENT_HTTP: ${{ secrets.VITE_EVENT_HTTP }}
-          VITE_EVENT_REALTIME: ${{ secrets.VITE_EVENT_REALTIME }}
+          # Endpoints come from the live stack outputs; only the subscribe key stays a secret.
           VITE_EVENT_API_KEY: ${{ secrets.VITE_EVENT_API_KEY }}
           VITE_COGNITO_REGION: ap-south-1
-          VITE_COGNITO_USER_POOL_ID: ${{ secrets.VITE_COGNITO_USER_POOL_ID }}
-          VITE_COGNITO_CLIENT_ID: ${{ secrets.VITE_COGNITO_CLIENT_ID }}
       - name: Sync site and invalidate cache
         run: |
           set -euo pipefail
-          STACK=nimbus-arena-dev
-          SITE_BUCKET=$(aws cloudformation describe-stacks --stack-name "$STACK" \
-            --query 'Stacks[0].Outputs[?OutputKey==`SiteBucket`].OutputValue' --output text)
-          DIST_ID=$(aws cloudformation describe-stacks --stack-name "$STACK" \
-            --query 'Stacks[0].Outputs[?OutputKey==`SiteDistributionId`].OutputValue' --output text)
-          if [ -z "$SITE_BUCKET" ] || [ -z "$DIST_ID" ]; then
-            echo "::error::Missing SiteBucket or SiteDistributionId output on $STACK"
-            exit 1
-          fi
           aws s3 sync dist/ "s3://$SITE_BUCKET/" --delete
           aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths '/*'
