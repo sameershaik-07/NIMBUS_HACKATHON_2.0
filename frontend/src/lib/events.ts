@@ -110,6 +110,16 @@ export function subscribe(opts: SubscribeOpts): () => void {
         continue;
       }
       if (!env || typeof env.seq !== "number" || !env.event || typeof env.event !== "object") continue;
+      // Never trust the wire: drop frames with an unknown event discriminant
+      // instead of letting a malformed payload crash a QuestionCard or board.
+      const type = (env.event as { type?: unknown }).type;
+      const known =
+        opts.channel === "play"
+          ? type === "GAME_STARTED" || type === "QUESTION_PUSHED" || type === "QUESTION_LOCKED" ||
+            type === "GAME_OVER" || type === "ROPE_UPDATE"
+          : type === "PLAYER_JOINED" || type === "ROPE_UPDATE" || type === "ANSWER_PROGRESS" ||
+            type === "LEADERBOARD_UPDATE" || type === "GAME_OVER";
+      if (!known) continue;
       const seq: number = env.seq;
       if (seq <= maxSeq) continue; // duplicate or snapshot already has it
       if (seq > maxSeq + 1) opts.onGap?.(); // a jump means a frame was lost → snapshot repair

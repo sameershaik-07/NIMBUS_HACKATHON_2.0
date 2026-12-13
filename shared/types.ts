@@ -142,6 +142,32 @@ export interface SubmitResponse {
   seq: number;
 }
 
+export interface StartResponse {
+  started: boolean;
+  seq: number;
+  index?: number;
+  bank?: PublicQuestion[];
+}
+
+export interface NextResponse {
+  index?: number;
+  seq?: number;
+  finished?: boolean;
+}
+
+export interface LockResponse {
+  locked: boolean;
+  already?: boolean;
+  seq?: number;
+  leaderboard?: LeaderboardEntry[];
+}
+
+export interface FinishResponse {
+  finished: boolean;
+  already?: boolean;
+  raceLost?: boolean;
+}
+
 // ---------------------------------------------------------------- snapshots
 export interface PlayerSnapshot {
   gameId: string;
@@ -243,8 +269,8 @@ export type PlayEvent =
       ropeOffset?: number;
     }
   | {
-      // Tug rope sync for player phones (Doomsday Arena: same rope everywhere).
-      // Scores only — never answers; safe pre-lock.
+      // Tug score sync for player phones. The live rope is rendered
+      // admin-only (nimbus-rules / FR-105). Scores only — never answers.
       type: "ROPE_UPDATE";
       teamAScore: number;
       teamBScore: number;
@@ -312,6 +338,13 @@ export function rankPlayers(
   return [...players]
     .sort((a, b) => b.score - a.score || a.totalTimeMs - b.totalTimeMs)
     .map((p, i) => ({ rank: i + 1, ...p }));
+}
+
+/** Quiz questions presented for a room state: ACTIVE shows up to the current
+ *  index, QUESTION_RESULTS/FINISHED include the just-locked question. */
+export function quizQuestionsPresented(status: GameStatus, currentQuestionIndex: number): number {
+  if (currentQuestionIndex < 0) return 0;
+  return status === "ACTIVE" ? currentQuestionIndex : currentQuestionIndex + 1;
 }
 
 /** Include timeout time for every presented quiz question a player missed. */

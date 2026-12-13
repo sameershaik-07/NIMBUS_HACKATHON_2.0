@@ -8,7 +8,8 @@ interface Props {
 }
 
 export function QuizBoard({ snap, answered, total }: Props) {
-  const rows = snap.leaderboard.slice(0, 12);
+  const pinned = snap.leaderboard.slice(0, 12);
+  const rest = snap.leaderboard.slice(12);
   return (
     <section className="board-panel">
       <header className="board-head">
@@ -40,7 +41,7 @@ export function QuizBoard({ snap, answered, total }: Props) {
       )}
 
       <ol className="board-list">
-        {rows.map((entry) => (
+        {pinned.map((entry) => (
           <li key={entry.playerId} className={entry.rank <= 3 ? "is-podium" : ""}>
             <span className="board-rank">{entry.rank}</span>
             <span className="board-name">{entry.name}</span>
@@ -48,8 +49,23 @@ export function QuizBoard({ snap, answered, total }: Props) {
             <span className="board-time">{(entry.totalTimeMs / 1000).toFixed(1)}s</span>
           </li>
         ))}
-        {rows.length === 0 && <li className="board-empty">The board fills as players join.</li>}
+        {pinned.length === 0 && <li className="board-empty">The board fills as players join.</li>}
       </ol>
+      {rest.length > 0 && (
+        <details className="board-more">
+          <summary>Show all {snap.leaderboard.length} players</summary>
+          <ol className="board-list board-rest">
+            {rest.map((entry) => (
+              <li key={entry.playerId}>
+                <span className="board-rank">{entry.rank}</span>
+                <span className="board-name">{entry.name}</span>
+                <span className="board-score">{entry.score}</span>
+                <span className="board-time">{(entry.totalTimeMs / 1000).toFixed(1)}s</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
 
       <footer className="board-foot">
         <TeamAvatar team="A" size={30} />

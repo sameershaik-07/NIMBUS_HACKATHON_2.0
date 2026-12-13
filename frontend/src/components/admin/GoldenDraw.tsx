@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { characterSrc, TEAMS } from "../art/Characters";
 import { drawGoldenSticker, STICKERS, stickerById, type Sticker } from "../../game/collection";
@@ -7,6 +7,11 @@ import { drawGoldenSticker, STICKERS, stickerById, type Sticker } from "../../ga
 export function GoldenDraw({ onDraw }: { onDraw: (stickerId: string) => void }) {
   const [drawing, setDrawing] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+  }, []);
 
   function draw(): void {
     setDrawing(true);
@@ -23,6 +28,7 @@ export function GoldenDraw({ onDraw }: { onDraw: (stickerId: string) => void }) 
         onDraw(final.id);
       }
     }, 90);
+    timerRef.current = timer;
   }
 
   const sticker: Sticker | null = result ? stickerById(result) : null;

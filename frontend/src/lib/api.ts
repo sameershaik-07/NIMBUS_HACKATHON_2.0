@@ -1,11 +1,15 @@
 import type {
   AdminSnapshot,
   CreateGameResponse,
+  FinishResponse,
   GameType,
   JoinResponse,
+  LockResponse,
+  NextResponse,
   OptionKey,
   PlayerSnapshot,
   RoomInfo,
+  StartResponse,
   SubmitResponse,
 } from "../../../shared/types";
 import { DEVICE_ID_HEADER } from "../../../shared/types";
@@ -109,6 +113,12 @@ async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
         `HTTP ${res.status}`;
       throw new ApiError(message, res.status);
     }
+    // Inbound boundary check: never hand a non-object (or a snapshot/event
+    // payload missing its seq) to a renderer. A malformed frame surfaces as a
+    // generic error, never a crash in QuestionCard or the boards.
+    if (typeof body !== "object" || body === null) {
+      throw new ApiError("The arena sent an unreadable reply. Try again.", 0);
+    }
     return body as T;
   } catch (err: unknown) {
     if (err instanceof ApiError) throw err;
@@ -166,16 +176,16 @@ export const api = {
     return call<AdminSnapshot>(`/games/${encodeURIComponent(gameId.toUpperCase())}`, { auth: jwt });
   },
 
-  start(gameId: string, jwt: string): Promise<{ started: boolean; seq: number }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/start`, {
+  start(gameId: string, jwt: string): Promise<StartResponse> {
+    return call<StartResponse>(`/games/${encodeURIComponent(gameId.toUpperCase())}/start`, {
       method: "POST",
       body: {},
       auth: jwt,
     });
   },
 
-  next(gameId: string, jwt: string): Promise<{ advanced: boolean }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/next`, {
+  next(gameId: string, jwt: string): Promise<NextResponse> {
+    return call<NextResponse>(`/games/${encodeURIComponent(gameId.toUpperCase())}/next`, {
       method: "POST",
       body: {},
       auth: jwt,
@@ -183,8 +193,8 @@ export const api = {
   },
 
   /** Owner-only early lock/reveal. */
-  lock(gameId: string, index: number, jwt: string): Promise<{ locked: boolean; already?: boolean }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/lock`, {
+  lock(gameId: string, index: number, jwt: string): Promise<LockResponse> {
+    return call<LockResponse>(`/games/${encodeURIComponent(gameId.toUpperCase())}/lock`, {
       method: "POST",
       body: { index },
       auth: jwt,
@@ -192,8 +202,8 @@ export const api = {
   },
 
   /** Public deadline/all-answered fallback; the server repeats the guard. */
-  lockPublic(gameId: string, index: number): Promise<{ locked: boolean; already?: boolean }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/lock-public`, {
+  lockPublic(gameId: string, index: number): Promise<LockResponse> {
+    return call<LockResponse>(`/games/${encodeURIComponent(gameId.toUpperCase())}/lock-public`, {
       method: "POST",
       body: { index },
       timeoutMs: 8000,
@@ -209,8 +219,8 @@ export const api = {
     });
   },
 
-  finish(gameId: string, jwt: string): Promise<{ finished: boolean }> {
-    return call(`/games/${encodeURIComponent(gameId.toUpperCase())}/finish`, {
+  finish(gameId: string, jwt: string): Promise<FinishResponse> {
+    return call<FinishResponse>(`/games/${encodeURIComponent(gameId.toUpperCase())}/finish`, {
       method: "POST",
       body: {},
       auth: jwt,

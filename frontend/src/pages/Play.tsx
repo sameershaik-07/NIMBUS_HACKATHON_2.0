@@ -39,7 +39,6 @@ export function Play() {
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [reveals, setReveals] = useState<Record<string, OptionKey>>({});
   const [winnerEvent, setWinnerEvent] = useState<{ text: string; team?: "A" | "B" } | null>(null);
-  const [teamScore, setTeamScore] = useState<{ a: number; b: number } | null>(null);
   const [cursor, setCursor] = useState(0);
   const [cursorGame, setCursorGame] = useState("");
   const [lastQuestion, setLastQuestion] = useState<QuizQuestion | null>(null);
@@ -90,7 +89,8 @@ export function Play() {
         haptics.win();
         void refresh();
       } else if (event.type === "ROPE_UPDATE") {
-        setTeamScore({ a: event.teamAScore, b: event.teamBScore });
+        // Scores ride the play channel for future use but never render on
+        // phones — the live rope stays admin-only (nimbus-rules / FR-105).
         sfx.pull();
       }
     },
@@ -163,24 +163,33 @@ export function Play() {
   }, [remainSec, snap?.gameType, snap?.status]);
 
   // The server scheduler locks at the deadline; this client fallback closes
-  // the race when the scheduler is late and the room is fully answered.
+  // the race when the scheduler is late. A phone clock running fast can hit
+  // zero before the server deadline, so retry until the snapshot shows the
+  // question locked instead of firing once.
   useEffect(() => {
     if (!snap || snap.gameType !== "LIVE_QUIZ" || snap.status !== "ACTIVE" || !snap.activeQuestion) return;
     if (remaining > 0) return;
     const { qId, index } = snap.activeQuestion;
     if (lockRequested.current.has(qId)) return;
     lockRequested.current.add(qId);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const request = async (attempt: number): Promise<void> => {
+      if (cancelled) return;
       try {
         await api.lockPublic(code, index);
-        await refresh();
       } catch {
-        if (attempt < 1) {
-          setTimeout(() => void request(attempt + 1), 1400);
-        }
+        /* the server rejects pre-deadline calls; the next retry covers it */
       }
+      await refresh();
+      if (cancelled) return;
+      timer = setTimeout(() => void request(attempt + 1), Math.min(1500 * (attempt + 1), 5000));
     };
     void request(0);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [remaining, snap, code, refresh]);
 
   useEffect(() => {
@@ -288,7 +297,7 @@ export function Play() {
   const finale = snap.finale ?? (winnerEvent ? { winnerText: winnerEvent.text, winningTeam: winnerEvent.team } : undefined);
   const winningTeam = finale?.winningTeam;
   const ownTeamWon = winningTeam && snap.team !== "SOLO" ? winningTeam === snap.team : null;
-  const storedNickname = readStoredNickname();
+  const storedNickname = readStoredNickname(code);
   // Missing/empty winnerText (stale snapshot race, "Game over" empty board) can never
   // identify a loser — fall back to win art, same as a missing nickname.
   const showQuizWin =
@@ -490,11 +499,6 @@ export function Play() {
               <p>
                 Your side&apos;s rope is in the host&apos;s hands now. Stay here for the final result.
               </p>
-              {teamScore && (
-                <p className="team-scoreline">
-                  Team A <b>{teamScore.a}</b> · Team B <b>{teamScore.b}</b>
-                </p>
-              )}
             </div>
           )}
         </section>

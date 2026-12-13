@@ -34,7 +34,10 @@ export function Join() {
     async function loadRoom(): Promise<void> {
       try {
         const info = await api.roomInfo(code);
-        if (alive) setRoom(info);
+        if (alive) {
+          setRoom(info);
+          if (!info.joinable) setRoomError("");
+        }
       } catch (error) {
         if (!alive) return;
         const message = error instanceof Error ? error.message : "";
@@ -47,8 +50,20 @@ export function Join() {
       }
     }
     void loadRoom();
+    // Live counts while the lobby is open so a side filling up is visible.
+    const timer = setInterval(() => {
+      void (async () => {
+        try {
+          const info = await api.roomInfo(code);
+          if (alive) setRoom(info);
+        } catch {
+          /* keep the last good preview; join surfaces the error */
+        }
+      })();
+    }, 2000);
     return () => {
       alive = false;
+      clearInterval(timer);
     };
   }, [code]);
 
@@ -70,6 +85,7 @@ export function Join() {
       const response = await api.join(code, nickname, team);
       try {
         localStorage.setItem("nimbus.nickname", nickname);
+        localStorage.setItem(`nimbus.${code}.nickname`, nickname);
       } catch {
         /* nickname just won't prefill */
       }
@@ -84,8 +100,13 @@ export function Join() {
       nav(`/play/${code}`);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        if (error.message.toLowerCase().includes("name is taken")) {
+        const message = error.message.toLowerCase();
+        if (message.includes("name is taken")) {
           setErr("That name is taken in this room. Pick another nickname.");
+        } else if (message.includes("is full")) {
+          setErr("That side is full (max 5). Pick the other side.");
+        } else if (message.includes("busy")) {
+          setErr("The room is busy — try again in a moment.");
         } else {
           setErr("That room already started. Ask the host to open a new round.");
         }
@@ -99,6 +120,9 @@ export function Join() {
   const gameType = room?.gameType ?? null;
   const showsTeams = gameType !== "LIVE_QUIZ";
   const closed = room ? !room.joinable : false;
+  const cap = room?.teamCap ?? 5;
+  const fullA = (room?.teamACount ?? 0) >= cap;
+  const fullB = (room?.teamBCount ?? 0) >= cap;
 
   return (
     <main className="wrap-player flow-page">
@@ -186,14 +210,14 @@ export function Join() {
                 team="A"
                 selected={team === "A"}
                 count={room?.teamACount}
-                disabled={closed}
+                disabled={closed || fullA}
                 onPick={() => setTeam("A")}
               />
               <TeamPickerCard
                 team="B"
                 selected={team === "B"}
                 count={room?.teamBCount}
-                disabled={closed}
+                disabled={closed || fullB}
                 onPick={() => setTeam("B")}
               />
             </div>
