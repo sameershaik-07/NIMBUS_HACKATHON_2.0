@@ -7,12 +7,23 @@ const store = vi.hoisted(() => ({
   listPlayers: vi.fn(),
 }));
 
-vi.mock("../lib/store.js", () => ({
-  authPlayer: store.authPlayer,
-  getGame: store.getGame,
-  batchGetItems: store.batchGetItems,
-  listPlayers: store.listPlayers,
-}));
+const ddb = vi.hoisted(() => ({ send: vi.fn(() => Promise.resolve({})) }));
+
+vi.mock("../lib/dynamo.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/dynamo.js")>();
+  return { ...actual, ddb };
+});
+
+vi.mock("../lib/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/store.js")>();
+  return {
+    ...actual,
+    authPlayer: store.authPlayer,
+    getGame: store.getGame,
+    batchGetItems: store.batchGetItems,
+    listPlayers: store.listPlayers,
+  };
+});
 
 import { handler } from "./getState.js";
 
@@ -116,5 +127,41 @@ describe("getState player snapshot", () => {
     });
     const snapshot = bodyOf(await run(event()));
     expect(snapshot.finale).toEqual({ winnerText: "Team A Wins! (20 pts)", winningTeam: "A" });
+  });
+
+  it("forwards the device id to auth so the pinned seat loads", async () => {
+    const pinned = {
+      playerId: "p-1",
+      name: "player",
+      team: "A",
+      score: 10,
+      totalTimeMs: 1000,
+      order: ["q1", "q2"],
+      answeredCount: 1,
+      finished: false,
+      lastStepAt: 0,
+      tokenHash: "hash",
+    };
+    store.authPlayer.mockImplementation(
+      async (_g: string, _a?: string, d?: string) => (d === "device-0001-x" ? pinned : null),
+    );
+    const evt = {
+      ...event(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-0001-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    const res = await run(evt);
+    expect((res as { statusCode: number }).statusCode).toBe(200);
+    expect(store.authPlayer).toHaveBeenCalledWith("ABC234", "Bearer player-token", "device-0001-x");
+  });
+
+  it("rejects a copied token on a second device without leaking the score", async () => {
+    store.authPlayer.mockResolvedValue(null);
+    const evt = {
+      ...event(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-9999-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    const res = await run(evt);
+    expect((res as { statusCode: number }).statusCode).toBe(401);
+    expect(JSON.stringify(bodyOf(res))).not.toContain("score");
   });
 });

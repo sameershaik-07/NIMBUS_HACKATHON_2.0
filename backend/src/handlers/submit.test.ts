@@ -11,7 +11,15 @@ const early = vi.hoisted(() => ({ requestEarlyLock: vi.fn() }));
 const finisher = vi.hoisted(() => ({ finishGame: vi.fn() }));
 const ddb = vi.hoisted(() => ({ send: vi.fn() }));
 
-vi.mock("../lib/store.js", () => store);
+vi.mock("../lib/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/store.js")>();
+  return {
+    ...actual,
+    authPlayer: store.authPlayer,
+    getGame: store.getGame,
+    getPlayer: store.getPlayer,
+  };
+});
 vi.mock("../lib/events.js", () => events);
 vi.mock("../lib/earlyLock.js", () => early);
 vi.mock("../lib/finishGame.js", () => finisher);
@@ -106,6 +114,8 @@ describe("tug finishing", () => {
     early.requestEarlyLock.mockResolvedValue(undefined);
     finisher.finishGame.mockResolvedValue(undefined);
     ddb.send.mockImplementation(async (command: unknown) => {
+      const name = (command as { constructor?: { name?: string } })?.constructor?.name;
+      if (name === "UpdateCommand") return {};
       if (command instanceof GetCommand) {
         const sk = (command.input.Key as { SK: string }).SK;
         if (sk.startsWith("A#")) return {};
@@ -138,5 +148,29 @@ describe("tug finishing", () => {
     if (!repair) throw new Error("missing repair transaction");
     expect(repair.input.TransactItems?.[0]?.Update?.UpdateExpression).toContain("finished = :true");
     expect(finisher.finishGame).not.toHaveBeenCalled();
+  });
+
+  it("forwards the device id to auth on submit", async () => {
+    store.authPlayer.mockImplementation(async (_g: string, _a?: string, d?: string) =>
+      d === "device-0001-x" ? player(9) : null,
+    );
+    const evt = {
+      ...submitEvent(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-0001-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    const response = await handler(evt, {} as never, (() => undefined) as never);
+    expect((response as { statusCode: number }).statusCode).toBe(200);
+    expect(store.authPlayer).toHaveBeenCalledWith("ABC234", "Bearer player-token", "device-0001-x");
+  });
+
+  it("rejects a copied token on a second device without leaking the score", async () => {
+    store.authPlayer.mockResolvedValue(null);
+    const evt = {
+      ...submitEvent(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-9999-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    const response = await handler(evt, {} as never, (() => undefined) as never);
+    expect((response as { statusCode: number }).statusCode).toBe(401);
+    expect(JSON.stringify(JSON.parse((response as { body: string }).body))).not.toContain("yourTotal");
   });
 });

@@ -1,13 +1,51 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
+import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   rankQuizPlayers,
+  DEVICE_ID_HEADER,
   type OptionKey,
   type PlayerSnapshot,
   type PublicQuestion,
 } from "../../../shared/types.js";
-import { pk, skQuestion } from "../lib/dynamo.js";
-import { authPlayer, batchGetItems, getGame, listPlayers } from "../lib/store.js";
+import { ddb, TABLE_NAME, pk, skPlayer, skQuestion } from "../lib/dynamo.js";
+import { authPlayer, batchGetItems, getGame, getSourceIp, listPlayers } from "../lib/store.js";
 import { bad, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
+
+/** Read the stable per-phone id case-insensitively (API Gateway may re-case headers). */
+function deviceIdOf(event: Parameters<APIGatewayProxyHandlerV2>[0]): string | undefined {
+  const headers = event.headers as Record<string, string | undefined> | undefined;
+  if (!headers) return undefined;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === DEVICE_ID_HEADER && typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** Best-effort last-seen refresh. Never fails the response — polling converges anyway. */
+function refreshLastSeen(
+  event: Parameters<APIGatewayProxyHandlerV2>[0],
+  gameId: string,
+  playerId: string,
+): void {
+  try {
+    const t = (event.requestContext as unknown as { timeEpoch?: unknown })?.timeEpoch;
+    const now = typeof t === "number" ? t : Date.now();
+    void ddb
+      .send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK: pk(gameId), SK: skPlayer(playerId) },
+          UpdateExpression: "SET lastIp = :ip, lastSeenAt = :now",
+          ExpressionAttributeValues: { ":ip": getSourceIp(event), ":now": now },
+        }),
+      )
+      .catch(() => console.debug("[skip] getState last-seen refresh failed", { gameId }));
+  } catch {
+    console.debug("[skip] getState last-seen refresh failed", { gameId });
+  }
+}
 
 interface QuestionRow {
   qId: string;
@@ -20,11 +58,12 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const gameId = (event.queryStringParameters?.gameId ?? "").toUpperCase();
   if (!gameId) return bad("Missing ?gameId=");
   const [player, game] = await Promise.all([
-    authPlayer(gameId, event.headers?.authorization).catch(() => null),
+    authPlayer(gameId, event.headers?.authorization, deviceIdOf(event)).catch(() => null),
     getGame(gameId),
   ]);
   if (!player) return unauthorized("Invalid or expired player token");
   if (!game) return notFound("Room not found");
+  refreshLastSeen(event, gameId, player.playerId);
 
   let activeQuestion: PlayerSnapshot["activeQuestion"];
   let lastReveal: PlayerSnapshot["lastReveal"];
