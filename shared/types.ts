@@ -96,6 +96,9 @@ export interface CreateGameResponse {
 }
 
 // ---------------------------------------------------------------- REST: player
+/** Header carrying the stable per-phone id for single-session enforcement. */
+export const DEVICE_ID_HEADER = "x-device-id" as const;
+
 export const JoinRequestSchema = z.object({
   roomCode: z
     .string()
@@ -105,6 +108,7 @@ export const JoinRequestSchema = z.object({
     .regex(/^[A-Z2-9]+$/),
   nickname: z.string().trim().min(1).max(MAX_NICKNAME),
   team: z.enum(["A", "B"]).optional(), // required for TUG_OF_WAR
+  deviceId: z.string().min(8).max(64),
 });
 export type JoinRequest = z.infer<typeof JoinRequestSchema>;
 
@@ -115,6 +119,7 @@ export interface JoinResponse {
   gameType: GameType;
   team: Team;
   snapshot: PlayerSnapshot;
+  resumed?: boolean;
 }
 
 export const SubmitRequestSchema = z.object({
@@ -248,7 +253,7 @@ export type PlayEvent =
     };
 
 export type AdminEvent =
-  | { type: "PLAYER_JOINED"; playerId: string; name: string; team: Team; playerCount: number; teamA: number; teamB: number }
+  | { type: "PLAYER_JOINED"; playerId: string; name: string; team: Team; playerCount: number; teamA: number; teamB: number; ip?: string }
   | {
       type: "ROPE_UPDATE";
       teamAScore: number;

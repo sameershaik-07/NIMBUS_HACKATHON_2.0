@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, Check, Clock3, Sparkles } from "lucide-react";
 import type { OptionKey, PlayerSnapshot, PlayEvent } from "../../../shared/types";
-import { api, loadToken } from "../lib/api";
+import { ApiError, api, loadToken } from "../lib/api";
 import { haptics } from "../lib/haptics";
 import { sfx } from "../lib/sounds";
 import { ShelfDrawer } from "../components/collection/ShelfDrawer";
@@ -44,6 +44,7 @@ export function Play() {
   const [cursorGame, setCursorGame] = useState("");
   const [lastQuestion, setLastQuestion] = useState<QuizQuestion | null>(null);
   const [submitError, setSubmitError] = useState("");
+  const [notice, setNotice] = useState("");
   const [sticker, setSticker] = useState<Sticker | null>(null);
   const [busy, setBusy] = useState(false);
   const tokenRef = useRef<string | null>(null);
@@ -59,7 +60,11 @@ export function Play() {
       setSnap(next);
       setErr("");
     } catch (error) {
-      setErr(error instanceof Error ? error.message : "Couldn't load the game state.");
+      if (error instanceof ApiError && error.status === 401) {
+        setErr("This seat isn't valid on this phone. Rejoin from the phone that took the seat.");
+      } else {
+        setErr(error instanceof Error ? error.message : "Couldn't load the game state.");
+      }
     }
   }, [code]);
 
@@ -100,6 +105,14 @@ export function Play() {
       return;
     }
     tokenRef.current = token;
+    try {
+      if (sessionStorage.getItem(`nimbus.resumed.${code}`)) {
+        sessionStorage.removeItem(`nimbus.resumed.${code}`);
+        setNotice("Seat restored — welcome back.");
+      }
+    } catch {
+      /* the restored banner just won't show */
+    }
     void refresh();
   }, [code, nav, refresh]);
 
@@ -215,7 +228,11 @@ export function Play() {
         delete next[qId];
         return next;
       });
-      setSubmitError(error instanceof Error ? error.message : "Answer didn't send. Try again.");
+      if (error instanceof ApiError && error.status === 401) {
+        setSubmitError("This seat isn't valid on this phone. Rejoin from the phone that took the seat.");
+      } else {
+        setSubmitError(error instanceof Error ? error.message : "Answer didn't send. Try again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -296,6 +313,7 @@ export function Play() {
         total={snap.questionCount}
         status={live.status}
       />
+      {notice && <p className="notice" role="status">{notice}</p>}
 
       {snap.status === "LOBBY" && (
         <section className="play-lobby">

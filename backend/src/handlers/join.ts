@@ -1,11 +1,16 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { JoinRequestSchema, MAX_TEAM_SIZE, type JoinResponse } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer, ttl24h } from "../lib/dynamo.js";
-import { getGame } from "../lib/store.js";
+import { getGame, getPlayer, getSourceIp, listPlayers, normalizeName } from "../lib/store.js";
 import { newId, newPlayerSecret, hashSecret, mintPlayerToken, secureShuffle } from "../lib/identity.js";
-import { bad, conflict, created, notFound, serverError } from "../lib/responses.js";
+import { bad, conflict, created, notFound, ok, serverError } from "../lib/responses.js";
 import { publishAdmin } from "../lib/events.js";
+
+function arrivalMs(event: Parameters<APIGatewayProxyHandlerV2>[0]): number {
+  const t = (event.requestContext as unknown as { timeEpoch?: unknown })?.timeEpoch;
+  return typeof t === "number" ? t : Date.now();
+}
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   let body: unknown;
@@ -16,12 +21,88 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   }
   const parsed = JoinRequestSchema.safeParse(body);
   if (!parsed.success) return bad("Invalid join request", parsed.error.flatten());
-  const { roomCode, nickname, team } = parsed.data;
+  const { roomCode, nickname, team, deviceId } = parsed.data;
   const gameId = roomCode.toUpperCase();
+  const now = arrivalMs(event);
+  const ip = getSourceIp(event);
 
   const game = await getGame(gameId);
   if (!game) return notFound("Room not found");
   if (game.status !== "LOBBY") return conflict("Game already started — ask admin for the next round");
+
+  // Single-session lookup: one phone keeps one seat per room. Reuses the
+  // existing listPlayers Query pattern (no scan, no new GSI); the match
+  // happens in code on exact deviceId equality.
+  let knownPlayers: { playerId: string; name: string; deviceId?: string }[] = [];
+  try {
+    knownPlayers = await listPlayers<{ playerId: string; name: string; deviceId?: string }>(
+      gameId,
+      "playerId, #n, deviceId",
+    );
+  } catch (err: unknown) {
+    console.error("join device lookup failed; continuing as fresh join", err, { gameId });
+  }
+
+  const existing = knownPlayers.find((p) => p.deviceId === deviceId);
+  if (existing) {
+    // Idempotent resume: same seat, rotated secret, no new row, no
+    // META/count/seq bump, no join broadcast. The client re-GETs state.
+    const secret = newPlayerSecret();
+    let resumed = false;
+    try {
+      await ddb.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK: pk(gameId), SK: skPlayer(existing.playerId) },
+          UpdateExpression: "SET tokenHash = :h, lastIp = :ip, lastSeenAt = :now, #ttl = :ttl",
+          ConditionExpression: "attribute_exists(PK)",
+          ExpressionAttributeNames: { "#ttl": "ttl" },
+          ExpressionAttributeValues: { ":h": hashSecret(secret), ":ip": ip, ":now": now, ":ttl": ttl24h() },
+        }),
+      );
+      resumed = true;
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "ConditionalCheckFailedException") {
+        // The seat expired between the lookup and the write: fall through to
+        // a fresh join. Drop it from the nickname check so its own name can't
+        // block the rejoin.
+        console.debug("[skip] resume race lost; falling through to fresh join", { gameId });
+        knownPlayers = knownPlayers.filter((p) => p.playerId !== existing.playerId);
+      } else {
+        console.error("join resume failed", err, { gameId });
+        return serverError();
+      }
+    }
+    if (resumed) {
+      const row = await getPlayer(gameId, existing.playerId).catch(() => null);
+      const res: JoinResponse = {
+        playerId: existing.playerId,
+        playerToken: mintPlayerToken(gameId, existing.playerId, secret),
+        gameId,
+        gameType: game.gameType,
+        team: row?.team ?? (game.gameType === "TUG_OF_WAR" ? team ?? "A" : "SOLO"),
+        snapshot: {
+          gameId,
+          gameType: game.gameType,
+          status: game.status,
+          team: row?.team ?? (game.gameType === "TUG_OF_WAR" ? team ?? "A" : "SOLO"),
+          score: row?.score ?? 0,
+          totalTimeMs: row?.totalTimeMs ?? 0,
+          answeredCount: row?.answeredCount ?? 0,
+          questionCount: game.questionCount,
+          order: game.gameType === "TUG_OF_WAR" ? [] : (row?.order?.length ? row.order : game.questionIds),
+          seq: game.seq,
+        },
+        resumed: true,
+      };
+      return ok(res);
+    }
+  }
+
+  const wanted = normalizeName(nickname);
+  if (knownPlayers.some((p) => normalizeName(p.name) === wanted)) {
+    return conflict("That name is taken in this room");
+  }
 
   let playerTeam: "A" | "B" | "SOLO";
   if (game.gameType === "TUG_OF_WAR") {
@@ -33,7 +114,6 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const playerId = newId("p-").slice(0, 13);
   const secret = newPlayerSecret();
-  const now = Date.now();
 
   // Assign Tug order before the player row is committed. Start can then flip
   // the room active without racing a second pass over all player rows.
@@ -66,6 +146,10 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
                   finished: false,
                   lastStepAt: now,
                   tokenHash: hashSecret(secret),
+                  deviceId,
+                  joinIp: ip,
+                  lastIp: ip,
+                  lastSeenAt: now,
                   ttl: ttl24h(),
                 },
                 ConditionExpression: "attribute_not_exists(PK)",
@@ -134,6 +218,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     playerCount: updated?.playerCount ?? 1,
     teamA: updated?.teamACount ?? 0,
     teamB: updated?.teamBCount ?? 0,
+    ...(ip ? { ip } : {}),
   }).catch((e) => console.error("publish join failed", e));
 
   const res: JoinResponse = {

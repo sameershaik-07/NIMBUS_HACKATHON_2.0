@@ -74,10 +74,21 @@ export function Join() {
         /* nickname just won't prefill */
       }
       saveToken(code, response.playerToken);
+      if (response.resumed) {
+        try {
+          sessionStorage.setItem(`nimbus.resumed.${code}`, "1");
+        } catch {
+          /* the Play screen just won't show the restored banner */
+        }
+      }
       nav(`/play/${code}`);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        setErr("That room already started. Ask the host to open a new round.");
+        if (error.message.toLowerCase().includes("name is taken")) {
+          setErr("That name is taken in this room. Pick another nickname.");
+        } else {
+          setErr("That room already started. Ask the host to open a new round.");
+        }
       } else {
         setErr(error instanceof Error ? error.message : "Couldn't join. Try again.");
       }

@@ -7,12 +7,23 @@ const store = vi.hoisted(() => ({
   listPlayers: vi.fn(),
 }));
 
-vi.mock("../lib/store.js", () => ({
-  authPlayer: store.authPlayer,
-  getGame: store.getGame,
-  batchGetItems: store.batchGetItems,
-  listPlayers: store.listPlayers,
-}));
+const ddb = vi.hoisted(() => ({ send: vi.fn(async (..._args: unknown[]) => ({})) }));
+
+vi.mock("../lib/dynamo.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/dynamo.js")>();
+  return { ...actual, ddb };
+});
+
+vi.mock("../lib/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/store.js")>();
+  return {
+    ...actual,
+    authPlayer: store.authPlayer,
+    getGame: store.getGame,
+    batchGetItems: store.batchGetItems,
+    listPlayers: store.listPlayers,
+  };
+});
 
 import { handler } from "./getState.js";
 
@@ -116,5 +127,66 @@ describe("getState player snapshot", () => {
     });
     const snapshot = bodyOf(await run(event()));
     expect(snapshot.finale).toEqual({ winnerText: "Team A Wins! (20 pts)", winningTeam: "A" });
+  });
+
+  it("forwards the device id to auth so the pinned seat loads", async () => {
+    const pinned = {
+      playerId: "p-1",
+      name: "player",
+      team: "A",
+      score: 10,
+      totalTimeMs: 1000,
+      order: ["q1", "q2"],
+      answeredCount: 1,
+      finished: false,
+      lastStepAt: 0,
+      tokenHash: "hash",
+    };
+    store.authPlayer.mockImplementation(
+      async (_g: string, _a?: string, d?: string) => (d === "device-0001-x" ? pinned : null),
+    );
+    const evt = {
+      ...event(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-0001-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    const res = await run(evt);
+    expect((res as { statusCode: number }).statusCode).toBe(200);
+    expect(store.authPlayer).toHaveBeenCalledWith("ABC234", "Bearer player-token", "device-0001-x");
+  });
+
+  it("rejects a copied token on a second device without leaking the score", async () => {
+    store.authPlayer.mockResolvedValue(null);
+    const evt = {
+      ...event(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-9999-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    const res = await run(evt);
+    expect((res as { statusCode: number }).statusCode).toBe(401);
+    expect(JSON.stringify(bodyOf(res))).not.toContain("score");
+  });
+
+  it("grandfathers a legacy seat without device id end to end", async () => {
+    // Base mock resolves a seat with no deviceId and no device header is sent.
+    const res = await run(event());
+    expect((res as { statusCode: number }).statusCode).toBe(200);
+  });
+
+  it("omits the ip binding when the client IP is unavailable", async () => {
+    const seen: unknown[] = [];
+    ddb.send.mockImplementation(async (cmd: unknown) => {
+      seen.push(cmd);
+      return {};
+    });
+    // event() carries no requestContext, so getSourceIp() is undefined here.
+    await run(event());
+    const updates = seen.filter(
+      (cmd) => (cmd as { constructor?: { name?: string } })?.constructor?.name === "UpdateCommand",
+    );
+    expect(updates.length).toBeGreaterThan(0);
+    for (const update of updates) {
+      const values = (update as { input: { ExpressionAttributeValues: Record<string, unknown> } }).input
+        .ExpressionAttributeValues;
+      expect(":ip" in values).toBe(false);
+    }
   });
 });
