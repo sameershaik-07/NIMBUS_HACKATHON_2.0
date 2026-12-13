@@ -1,7 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { JoinRequestSchema, MAX_TEAM_SIZE, type JoinResponse } from "../../../shared/types.js";
-import { ddb, TABLE_NAME, pk, SK_META, skPlayer, ttl24h } from "../lib/dynamo.js";
+import { ddb, TABLE_NAME, pk, SK_META, skName, skPlayer, ttl24h } from "../lib/dynamo.js";
 import { getGame, getPlayer, getSourceIp, listPlayers, normalizeName } from "../lib/store.js";
 import { newId, newPlayerSecret, hashSecret, mintPlayerToken, secureShuffle } from "../lib/identity.js";
 import { bad, conflict, created, notFound, ok, serverError } from "../lib/responses.js";
@@ -40,7 +40,10 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       "playerId, #n, deviceId",
     );
   } catch (err: unknown) {
-    console.error("join device lookup failed; continuing as fresh join", err, { gameId });
+    // Never degrade to a fresh join: a denied/expired lookup would mint a
+    // second seat and bypass the nickname lock. Fail visibly instead.
+    console.error("join device lookup failed", err, { gameId });
+    return serverError();
   }
 
   const existing = knownPlayers.find((p) => p.deviceId === deviceId);
@@ -54,10 +57,17 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         new UpdateCommand({
           TableName: TABLE_NAME,
           Key: { PK: pk(gameId), SK: skPlayer(existing.playerId) },
-          UpdateExpression: "SET tokenHash = :h, lastIp = :ip, lastSeenAt = :now, #ttl = :ttl",
+          UpdateExpression: ip === undefined
+            ? "SET tokenHash = :h, lastSeenAt = :now, #ttl = :ttl"
+            : "SET tokenHash = :h, lastIp = :ip, lastSeenAt = :now, #ttl = :ttl",
           ConditionExpression: "attribute_exists(PK)",
           ExpressionAttributeNames: { "#ttl": "ttl" },
-          ExpressionAttributeValues: { ":h": hashSecret(secret), ":ip": ip, ":now": now, ":ttl": ttl24h() },
+          ExpressionAttributeValues: {
+            ":h": hashSecret(secret),
+            ":now": now,
+            ":ttl": ttl24h(),
+            ...(ip === undefined ? {} : { ":ip": ip }),
+          },
         }),
       );
       resumed = true;
@@ -178,6 +188,20 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
                 ReturnValuesOnConditionCheckFailure: "ALL_OLD",
               },
             },
+            {
+              // Atomic nickname reservation: the JS-side check is only a fast
+              // 409, this Put makes duplicate names impossible under concurrency.
+              Put: {
+                TableName: TABLE_NAME,
+                Item: {
+                  PK: pk(gameId),
+                  SK: skName(wanted),
+                  playerId,
+                  ttl: ttl24h(),
+                },
+                ConditionExpression: "attribute_not_exists(PK)",
+              },
+            },
           ],
         }),
       );
@@ -189,6 +213,10 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         return serverError();
       }
       const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+      // A lost nickname race is final: retrying with the same name cannot win.
+      if (reasons[2]?.Code === "ConditionalCheckFailed") {
+        return conflict("That name is taken in this room");
+      }
       // The META condition protects both room status and team capacity inside
       // the transaction, so a concurrent Start cannot admit a late player.
       if (reasons[1]?.Code === "ConditionalCheckFailed") {

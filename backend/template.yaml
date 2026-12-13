@@ -228,6 +228,7 @@ Resources:
                   dynamodb:GetItem,
                   dynamodb:PutItem,
                   dynamodb:UpdateItem,
+                  dynamodb:Query,
                   dynamodb:TransactWriteItems,
                 ]
               Resource: !GetAtt ArenaTable.Arn
@@ -273,7 +274,7 @@ Resources:
       Policies:
         - Statement:
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query]
+              Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query, dynamodb:UpdateItem]
               Resource: !GetAtt ArenaTable.Arn
 
   AdminGetFn:

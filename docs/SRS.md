@@ -82,7 +82,7 @@ publisher over HTTPS with IAM.** Namespace auth modes (set in CloudFormation, no
 
 ## 3. Data model — one table `NimbusArena`
 
-PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qId>`.
+PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qId> | N#<normalizedName>`.
 
 | SK | Contents |
 |---|---|
@@ -90,14 +90,15 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 | `Q#` | `qId text options{A..D} correctOption(server-only) ttl` |
 | `P#` | `playerId name team score totalTimeMs order[] answeredCount finished lastStepAt tokenHash deviceId joinIp lastIp lastSeenAt ttl` (`deviceId` pins one seat per phone; IPs are best-effort signal, never a block) |
 | `A#` | `qId selectedOption correct points elapsedMs ts` — doubles as idempotency key + audit trail |
+| `N#` | `playerId ttl` — atomic nickname reservation inside the join transaction; expires with the room |
 
 ### Access patterns (no scans; no GSIs)
 
 | Operation | Pattern |
 |---|---|
 | Create room | `Put META condition attribute_not_exists(PK)` (retry ≤5 on code collision) + `BatchWrite Q#` (retry `UnprocessedItems` with bounded exponential backoff) |
-| Join + team cap | `TransactWrite: Put P# (not_exists) + Update META (status=LOBBY, ADD playerCount/seq, teamXCount+1 IF <5)`; transient hot-META conflicts retry up to eight times with capped exponential jitter; Tug order is securely shuffled and saved in `P#` at join |
-| Join single-session resume + nickname lock | Reuses the `Query PK + begins_with(SK=P#)` pattern (`playerId, #n, deviceId` projection) — no scan, no new GSI. Exact `deviceId` match in code → idempotent resume: conditional `Update P# (tokenHash/lastIp/lastSeenAt/ttl refresh)`, same `playerId`, `resumed:true`, no META write, no broadcast (a lost race on the condition falls through to a fresh join). Else case-insensitive `normalizeName` match → `409 name taken` (legacy token-less seats keep their name lock — rejoin from the same browser or pick a new name). Fresh joins store `deviceId/joinIp/lastIp/lastSeenAt`; `/state` + `/submit` enforce the pin via `x-device-id` with a best-effort `lastIp/lastSeenAt` refresh (IP binding omitted when the client IP is unavailable) that never fails the response |
+| Join + team cap | `TransactWrite: Put P# (not_exists) + Update META (status=LOBBY, ADD playerCount/seq, teamXCount+1 IF <5) + Put N# (not_exists)`; `N#` makes the nickname lock atomic (a lost reservation race returns `409 name taken`); transient hot-META conflicts retry up to eight times with capped exponential jitter; Tug order is securely shuffled and saved in `P#` at join |
+| Join single-session resume + nickname lock | Reuses the `Query PK + begins_with(SK=P#)` pattern (`playerId, #n, deviceId` projection) — no scan, no new GSI. Exact `deviceId` match in code → idempotent resume: conditional `Update P# (tokenHash/lastIp/lastSeenAt/ttl refresh)`, same `playerId`, `resumed:true`, no META write, no broadcast (a lost race on the condition falls through to a fresh join). Else case-insensitive `normalizeName` match → `409 name taken`; a device lookup failure returns `500` (never degrades to a fresh seat, which would mint a duplicate and bypass the name lock). Fresh joins store `deviceId/joinIp/lastIp/lastSeenAt`; `/state` + `/submit` enforce the pin via `x-device-id` with a best-effort `lastIp/lastSeenAt` refresh (IP binding omitted when the client IP is unavailable) that never fails the response |
 | Submit (both games) | `TransactWrite: Put A# (not_exists) + Update P# (ADD score/time/answeredCount) + Update META (ADD counters/seq, conditional on status+index)`; transient transaction conflicts retry with bounded jitter, and quiz's all-answered transition asynchronously invokes the idempotent scheduler-lock handler after commit |
 | Start quiz / next | `Update META condition status=Lobby/Results` + `BatchGet Q#` + publish + `scheduleLock` |
 | Lock | `Update META condition status=ACTIVE AND index=:i AND (owner OR deadline passed OR all answered)` (idempotent; scheduler + early-lock + admin converge); derive timeout-adjusted leaderboard values without writing 1 timeout update per player |
