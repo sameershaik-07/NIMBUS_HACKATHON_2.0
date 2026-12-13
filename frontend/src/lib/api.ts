@@ -8,7 +8,9 @@ import type {
   RoomInfo,
   SubmitResponse,
 } from "../../../shared/types";
+import { DEVICE_ID_HEADER } from "../../../shared/types";
 import { HTTP_BASE } from "./config";
+import { getDeviceId } from "./device";
 import {
   clearAdminSession,
   currentAdminJwt,
@@ -58,6 +60,8 @@ interface CallOpts {
   body?: unknown;
   auth?: string;
   timeoutMs?: number;
+  /** Send the stable per-phone id (`x-device-id`) with player calls. */
+  deviceId?: string;
 }
 
 async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
@@ -77,6 +81,7 @@ async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
         ...(token
           ? { authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` }
           : {}),
+        ...(opts.deviceId ? { [DEVICE_ID_HEADER]: opts.deviceId } : {}),
       },
       ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     });
@@ -143,12 +148,15 @@ export const api = {
   join(roomCode: string, nickname: string, team?: "A" | "B"): Promise<JoinResponse> {
     return call<JoinResponse>("/join", {
       method: "POST",
-      body: { roomCode: roomCode.toUpperCase(), nickname, ...(team ? { team } : {}) },
+      body: { roomCode: roomCode.toUpperCase(), nickname, ...(team ? { team } : {}), deviceId: getDeviceId() },
     });
   },
 
   state(gameId: string, token: string): Promise<PlayerSnapshot> {
-    return call<PlayerSnapshot>(`/state?gameId=${encodeURIComponent(gameId.toUpperCase())}`, { auth: token });
+    return call<PlayerSnapshot>(`/state?gameId=${encodeURIComponent(gameId.toUpperCase())}`, {
+      auth: token,
+      deviceId: getDeviceId(),
+    });
   },
 
   adminSnapshot(gameId: string, jwt: string): Promise<AdminSnapshot> {
@@ -194,6 +202,7 @@ export const api = {
       method: "POST",
       body: { qId, option },
       auth: token,
+      deviceId: getDeviceId(),
     });
   },
 
