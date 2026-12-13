@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, QrCode, Smartphone, Trophy, Users, Zap } from "lucide-react";
 import { SiteNav } from "../components/site/SiteNav";
-import { DemoBar } from "../components/site/DemoBar";
 import { Brand } from "../components/site/Brand";
 
 const STEPS = [
@@ -42,9 +41,6 @@ export function Home() {
   return (
     <div className="home">
       <SiteNav />
-      <div className="demo-dock">
-        <DemoBar context="The live arena can't be reached from this browser" />
-      </div>
 
       <main>
         <section className="hero" id="join">

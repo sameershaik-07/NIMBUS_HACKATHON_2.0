@@ -3,14 +3,10 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, LockKeyhole, RotateCcw } from "lucide-react";
 import type { RoomInfo } from "../../../shared/types";
 import { PageHeader } from "../components/site/PageHeader";
-import { DemoBar } from "../components/site/DemoBar";
-import { DemoRecovery } from "../components/site/DemoRecovery";
 import { Character, TEAMS, TeamAvatar, TeamPickerCard } from "../components/art/Characters";
 import { ApiError, api, loadToken, saveToken } from "../lib/api";
 import { haptics } from "../lib/haptics";
 import { sfx } from "../lib/sounds";
-import { isMockMode } from "../lib/useAdminSnapshot";
-import { mockApi } from "../lib/mock";
 
 type TeamChoice = "A" | "B";
 
@@ -37,7 +33,7 @@ export function Join() {
     let alive = true;
     async function loadRoom(): Promise<void> {
       try {
-        const info = isMockMode() ? mockApi.roomInfo(code) : await api.roomInfo(code);
+        const info = await api.roomInfo(code);
         if (alive) setRoom(info);
       } catch (error) {
         if (!alive) return;
@@ -71,9 +67,7 @@ export function Join() {
     sfx.tap();
     haptics.tap();
     try {
-      const response = isMockMode()
-        ? mockApi.join(code, nickname, team)
-        : await api.join(code, nickname, team);
+      const response = await api.join(code, nickname, team);
       try {
         localStorage.setItem("nimbus.nickname", nickname);
       } catch {
@@ -106,7 +100,6 @@ export function Join() {
           </Link>
         }
       />
-      <DemoBar context="Can't reach the live backend to preview or join this room" />
 
       <section className="flow-intro">
         <p className="eyebrow">Room {code}</p>
@@ -234,7 +227,6 @@ export function Join() {
           </Link>
         )}
         {err && <p className="form-error" role="alert">{err}</p>}
-        {err && <DemoRecovery message={err} />}
       </form>
 
       <p className="flow-footnote">

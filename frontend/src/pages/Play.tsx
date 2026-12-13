@@ -5,12 +5,8 @@ import type { OptionKey, PlayerSnapshot, PlayEvent } from "../../../shared/types
 import { api, loadToken } from "../lib/api";
 import { haptics } from "../lib/haptics";
 import { sfx } from "../lib/sounds";
-import { isMockMode } from "../lib/useAdminSnapshot";
-import { mockApi } from "../lib/mock";
 import { ShelfDrawer } from "../components/collection/ShelfDrawer";
 import { PageHeader } from "../components/site/PageHeader";
-import { DemoBar } from "../components/site/DemoBar";
-import { DemoRecovery } from "../components/site/DemoRecovery";
 import { useNow } from "../lib/useNow";
 import { useRealtime } from "../lib/useRealtime";
 import { CountdownRing } from "../components/player/CountdownRing";
@@ -59,7 +55,7 @@ export function Play() {
     const token = tokenRef.current;
     if (!token) return;
     try {
-      const next = isMockMode() ? mockApi.state(code, token) : await api.state(code, token);
+      const next = await api.state(code, token);
       setSnap(next);
       setErr("");
     } catch (error) {
@@ -149,7 +145,6 @@ export function Play() {
   // The server scheduler locks at the deadline; this client fallback closes
   // the race when the scheduler is late and the room is fully answered.
   useEffect(() => {
-    if (isMockMode()) return;
     if (!snap || snap.gameType !== "LIVE_QUIZ" || snap.status !== "ACTIVE" || !snap.activeQuestion) return;
     if (remaining > 0) return;
     const { qId, index } = snap.activeQuestion;
@@ -169,16 +164,6 @@ export function Play() {
   }, [remaining, snap, code, refresh]);
 
   useEffect(() => {
-    if (!isMockMode()) return;
-    if (!snap || snap.gameType !== "LIVE_QUIZ" || snap.status !== "ACTIVE" || !snap.activeQuestion) return;
-    if (remaining > 0) return;
-    const { qId, index } = snap.activeQuestion;
-    if (lockRequested.current.has(qId)) return;
-    lockRequested.current.add(qId);
-    void Promise.resolve(mockApi.lockPublic(code, index)).then(() => refresh()).catch(() => undefined);
-  }, [remaining, snap, code, refresh]);
-
-  useEffect(() => {
     if (!snap || snap.status !== "FINISHED" || awardedRef.current) return;
     awardedRef.current = true;
     setSticker(awardOnceForRoom(code));
@@ -195,9 +180,7 @@ export function Play() {
     sfx.tap();
     haptics.tap();
     try {
-      const response = isMockMode()
-        ? mockApi.submit(code, token, qId, option)
-        : await api.submit(code, token, qId, option);
+      const response = await api.submit(code, token, qId, option);
       if (!response.accepted) {
         setPicked((current) => {
           const next = { ...current };
@@ -253,7 +236,6 @@ export function Play() {
               Home
             </Link>
           </div>
-          <DemoRecovery message={err} />
         </div>
       </main>
     );
@@ -297,14 +279,13 @@ export function Play() {
         mode={snap.gameType === "TUG_OF_WAR" ? "Tug of War" : "Live Quiz"}
         right={<Link className="nav-login" to="/">Home</Link>}
       />
-      <DemoBar context="Can't reach the live backend for live updates" />
       <ScoreBug
         code={code}
         team={snap.team}
         score={snap.score}
         answered={snap.answeredCount}
         total={snap.questionCount}
-        status={isMockMode() ? "live" : live.status}
+        status={live.status}
       />
 
       {snap.status === "LOBBY" && (
@@ -523,7 +504,6 @@ export function Play() {
       )}
 
       {err && <p className="form-error" role="alert">{err}</p>}
-      {err && <DemoRecovery message={err} />}
 
       <div className="play-album">
         <ShelfDrawer />

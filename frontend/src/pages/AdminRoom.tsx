@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Check, Copy, Crown, ExternalLink, Plus, Users } from "lucide-react";
+import { Check, Copy, Crown, ExternalLink, Users } from "lucide-react";
 import type { AdminEvent } from "../../../shared/types";
 import { PageHeader } from "../components/site/PageHeader";
-import { DemoBar } from "../components/site/DemoBar";
-import { DemoRecovery } from "../components/site/DemoRecovery";
 import { Character, TEAMS, TeamAvatar } from "../components/art/Characters";
 import { LobbyPanel } from "../components/admin/LobbyPanel";
 import { QuizBoard } from "../components/admin/QuizBoard";
@@ -15,17 +13,15 @@ import { api, loadAdminJwt } from "../lib/api";
 import { getValidAdminJwt } from "../lib/auth";
 import { sfx } from "../lib/sounds";
 import { haptics } from "../lib/haptics";
-import { isMockMode, useAdminSnapshot } from "../lib/useAdminSnapshot";
+import { useAdminSnapshot } from "../lib/useAdminSnapshot";
 import { useRealtime } from "../lib/useRealtime";
 import { useNow } from "../lib/useNow";
-import { mockApi } from "../lib/mock";
 
 export function AdminRoom() {
   const { roomCode = "" } = useParams();
   const code = roomCode.toUpperCase();
   const nav = useNavigate();
-  const mock = isMockMode();
-  const [jwt, setJwt] = useState(() => mock ? "MOCK-ADMIN" : (loadAdminJwt() ?? ""));
+  const [jwt, setJwt] = useState(() => loadAdminJwt() ?? "");
   const { snap, err, refresh } = useAdminSnapshot(code);
   const [busy, setBusy] = useState("");
   const [actErr, setActErr] = useState("");
@@ -34,7 +30,6 @@ export function AdminRoom() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (mock) return;
     let active = true;
     const refresh = async () => {
       const token = await getValidAdminJwt();
@@ -45,10 +40,9 @@ export function AdminRoom() {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 60_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [mock, nav]);
+  }, [nav]);
 
   useEffect(() => {
-    if (mock) return;
     const onSessionChange = (event: Event) => {
       const token = (event as CustomEvent<string | null>).detail;
       if (!token) nav("/admin", { replace: true });
@@ -56,7 +50,7 @@ export function AdminRoom() {
     };
     window.addEventListener("nimbus:admin-session", onSessionChange);
     return () => window.removeEventListener("nimbus:admin-session", onSessionChange);
-  }, [mock, nav]);
+  }, [nav]);
 
   useEffect(() => {
     if (!snap) return;
@@ -99,7 +93,7 @@ export function AdminRoom() {
   useRealtime({
     channel: "admin",
     gameId: code,
-    ...(!mock ? { jwt } : {}),
+    jwt,
     ...(snap ? { snapshotSeq: snap.seq } : {}),
     onEvent: (event) => onEvent(event as AdminEvent),
     onSnapshot: () => void refresh(),
@@ -114,18 +108,11 @@ export function AdminRoom() {
     setActErr("");
     sfx.tap();
     try {
-      if (mock) {
-        if (label === "start") mockApi.start(code);
-        else if (label === "lock") mockApi.lock(code, snap?.currentQuestionIndex ?? 0);
-        else if (label === "next") mockApi.next(code);
-        else mockApi.finish(code);
-      } else {
-        if (!jwt) throw new Error("Sign in again to control this room.");
-        if (label === "start") await api.start(code, jwt);
-        else if (label === "lock") await api.lock(code, snap?.currentQuestionIndex ?? 0, jwt);
-        else if (label === "next") await api.next(code, jwt);
-        else await api.finish(code, jwt);
-      }
+      if (!jwt) throw new Error("Sign in again to control this room.");
+      if (label === "start") await api.start(code, jwt);
+      else if (label === "lock") await api.lock(code, snap?.currentQuestionIndex ?? 0, jwt);
+      else if (label === "next") await api.next(code, jwt);
+      else await api.finish(code, jwt);
       await refresh();
     } catch (error) {
       setActErr(error instanceof Error ? error.message : `${label} failed.`);
@@ -155,7 +142,6 @@ export function AdminRoom() {
             <>
               <p>{err}</p>
               <Link className="btn" to="/admin">Back to host sign in</Link>
-              <DemoRecovery message={err} />
             </>
           ) : (
             <p>Fetching the host snapshot.</p>
@@ -199,7 +185,6 @@ export function AdminRoom() {
         mode={quiz ? "Live Quiz" : "Tug of War"}
         right={<Link className="nav-login" to="/admin">Console</Link>}
       />
-      <DemoBar context="Can't reach the live backend for live updates" />
 
       <header className="arena-head">
         <div className="arena-title">
@@ -258,22 +243,6 @@ export function AdminRoom() {
                 status={snap.status}
                 players={players}
               />
-              {mock && (
-                <button
-                  type="button"
-                  className="btn btn-secondary demo-players-btn"
-                  onClick={() => {
-                    try {
-                      mockApi.addBots(code);
-                      void refresh();
-                    } catch (error) {
-                      setActErr(error instanceof Error ? error.message : "Couldn't add demo players.");
-                    }
-                  }}
-                >
-                  <Plus size={16} aria-hidden="true" /> Add demo players
-                </button>
-              )}
             </>
           )}
 
