@@ -26,6 +26,14 @@ describe("schedulerLock retries", () => {
     ).rejects.toThrow(/500/);
   });
 
+  it("throws when the deadline has not quite arrived so Scheduler retries", async () => {
+    lock.handler.mockResolvedValue({ statusCode: 409, body: JSON.stringify({ error: "Question is still active" }) });
+
+    await expect(
+      handler({ gameId: "ABC234", index: 0 }, {} as never, (() => undefined) as never),
+    ).rejects.toThrow(/still active/);
+  });
+
   it("does not throw when the lock is already stale", async () => {
     lock.handler.mockResolvedValue({ statusCode: 200, body: JSON.stringify({ locked: false, already: true }) });
 

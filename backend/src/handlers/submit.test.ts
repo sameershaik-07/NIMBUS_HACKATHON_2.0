@@ -150,6 +150,29 @@ describe("tug finishing", () => {
     expect(finisher.finishGame).not.toHaveBeenCalled();
   });
 
+  it("publishes with the atomically allocated seq, not a read-after-write value", async () => {
+    ddb.send.mockImplementation(async (command: unknown) => {
+      const name = (command as { constructor?: { name?: string } })?.constructor?.name;
+      if (name === "UpdateCommand") return { Attributes: { seq: 11 } };
+      if (command instanceof GetCommand) {
+        const sk = (command.input.Key as { SK: string }).SK;
+        if (sk.startsWith("A#")) return {};
+        return { Item: { correctOption: "A" } };
+      }
+      if (isScoringTransaction(command) || isRepairTransaction(command)) return {};
+      throw new Error("unexpected command");
+    });
+
+    const response = await handler(submitEvent(), {} as never, (() => undefined) as never);
+    expect((response as { statusCode: number }).statusCode).toBe(200);
+    expect(events.publishAdmin).toHaveBeenCalledWith(
+      "ABC234", 11, expect.objectContaining({ type: "ROPE_UPDATE" }),
+    );
+    expect(events.publishPlay).toHaveBeenCalledWith(
+      "ABC234", 11, expect.objectContaining({ type: "ROPE_UPDATE" }),
+    );
+  });
+
   it("forwards the device id to auth on submit", async () => {
     store.authPlayer.mockImplementation(async (_g: string, _a?: string, d?: string) =>
       d === "device-0001-x" ? player(9) : null,

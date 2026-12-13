@@ -1,5 +1,11 @@
 import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { rankPlayers, rankQuizPlayers, ropeOffset } from "../../../shared/types.js";
+import {
+  LEADERBOARD_EVENT_TOP_N,
+  quizQuestionsPresented,
+  rankPlayers,
+  rankQuizPlayers,
+  ropeOffset,
+} from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META } from "./dynamo.js";
 import { getGame, listPlayers, type GameMeta } from "./store.js";
 import { publishAdmin, publishPlay } from "./events.js";
@@ -56,7 +62,7 @@ export async function finishGame(gameId: string): Promise<boolean> {
   } else {
     const leaderboard = rankQuizPlayers(
       rows,
-      Math.max(0, game.currentQuestionIndex + 1),
+      quizQuestionsPresented(game.status, game.currentQuestionIndex),
       game.timeLimitSec ?? 60,
     );
     const top = leaderboard[0];
@@ -86,9 +92,9 @@ export async function finishGame(gameId: string): Promise<boolean> {
   } else {
     const leaderboard = rankQuizPlayers(
       rows,
-      Math.max(0, game.currentQuestionIndex + 1),
+      quizQuestionsPresented(game.status, game.currentQuestionIndex),
       game.timeLimitSec ?? 60,
-    ).slice(0, 50);
+    ).slice(0, LEADERBOARD_EVENT_TOP_N);
     await Promise.all([
       publishAdmin(gameId, seq, { type: "GAME_OVER" as const, winnerText, leaderboard }).catch(() => undefined),
       publishPlay(gameId, seq, { type: "GAME_OVER" as const, winnerText }).catch(() => undefined),

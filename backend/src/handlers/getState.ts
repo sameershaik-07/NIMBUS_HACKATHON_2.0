@@ -1,6 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
+  quizQuestionsPresented,
   rankQuizPlayers,
   DEVICE_ID_HEADER,
   type OptionKey,
@@ -157,7 +158,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         totalTimeMs: number;
         answeredCount: number;
       }>(gameId, "playerId, #n, score, totalTimeMs, answeredCount");
-      const top = rankQuizPlayers(rows, game.questionCount, game.timeLimitSec ?? 60)[0];
+      const top = rankQuizPlayers(
+        rows,
+        quizQuestionsPresented(game.status, game.currentQuestionIndex),
+        game.timeLimitSec ?? 60,
+      )[0];
       finale = { winnerText: top ? `${top.name} Wins! (${top.score} pts)` : "Game over" };
     }
   }
@@ -171,14 +176,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     totalTimeMs:
       game.gameType === "LIVE_QUIZ"
         ? player.totalTimeMs +
-          Math.max(
-            0,
-            (game.currentQuestionIndex < 0
-              ? 0
-              : game.status === "ACTIVE"
-                ? game.currentQuestionIndex
-                : game.currentQuestionIndex + 1) - player.answeredCount,
-          ) *
+          Math.max(0, quizQuestionsPresented(game.status, game.currentQuestionIndex) - player.answeredCount) *
             (game.timeLimitSec ?? 60) *
             1000
         : player.totalTimeMs,

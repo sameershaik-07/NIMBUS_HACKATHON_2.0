@@ -6,6 +6,7 @@ import { getGame, getPlayer, getSourceIp, listPlayers, normalizeName } from "../
 import { newId, newPlayerSecret, hashSecret, mintPlayerToken, secureShuffle } from "../lib/identity.js";
 import { bad, conflict, created, notFound, ok, serverError } from "../lib/responses.js";
 import { publishAdmin } from "../lib/events.js";
+import { allocateSeq } from "../lib/seq.js";
 
 function arrivalMs(event: Parameters<APIGatewayProxyHandlerV2>[0]): number {
   const t = (event.requestContext as unknown as { timeEpoch?: unknown })?.timeEpoch;
@@ -237,7 +238,12 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!joined) return conflict("Room is busy — please try again");
 
   const updated = await getGame(gameId);
-  const seq = updated?.seq ?? 0;
+  const readSeq = updated?.seq ?? 0;
+  // Atomic allocation so concurrent joins never share a seq (invariant 3).
+  const seq = (await allocateSeq(gameId).catch((e: unknown) => {
+    console.error("publish seq allocation failed", e, { gameId });
+    return null;
+  })) ?? readSeq;
   await publishAdmin(gameId, seq, {
     type: "PLAYER_JOINED",
     playerId,
