@@ -253,7 +253,7 @@ export type PlayEvent =
     };
 
 export type AdminEvent =
-  | { type: "PLAYER_JOINED"; playerId: string; name: string; team: Team; playerCount: number; teamA: number; teamB: number }
+  | { type: "PLAYER_JOINED"; playerId: string; name: string; team: Team; playerCount: number; teamA: number; teamB: number; ip?: string }
   | {
       type: "ROPE_UPDATE";
       teamAScore: number;

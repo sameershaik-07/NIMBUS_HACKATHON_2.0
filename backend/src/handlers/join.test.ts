@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const fake = vi.hoisted(() => ({
+  players: [] as { playerId: string; name: string; deviceId?: string }[],
+  game: {
+    gameId: "ABC234",
+    gameType: "TUG_OF_WAR",
+    status: "LOBBY",
+    adminSub: "admin-1",
+    questionIds: ["q1", "q2"],
+    questionCount: 2,
+    pointsPerQuestion: 10,
+    currentQuestionIndex: -1,
+    answeredThisQuestion: 0,
+    teamACount: 0,
+    teamBCount: 0,
+    teamAScore: 0,
+    teamBScore: 0,
+    teamATimeMs: 0,
+    teamBTimeMs: 0,
+    playerCount: 0,
+    playersFinished: 0,
+    seq: 5,
+    createdAt: 1,
+    ttl: 9_999_999_999,
+  },
+}));
+
+const ddb = vi.hoisted(() => ({ send: vi.fn() }));
+const events = vi.hoisted(() => ({ publishAdmin: vi.fn(() => Promise.resolve()) }));
+
+vi.mock("../lib/dynamo.js", () => ({
+  ddb,
+  TABLE_NAME: "TestTable",
+  pk: (gameId: string) => `GAME#${gameId}`,
+  SK_META: "META",
+  skPlayer: (playerId: string) => `P#${playerId}`,
+  skQuestion: (qId: string) => `Q#${qId}`,
+  skAnswer: (p: string, q: string) => `A#${p}#${q}`,
+  ttl24h: () => 9_999_999_999,
+}));
+
+vi.mock("../lib/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/store.js")>();
+  return {
+    ...actual,
+    getGame: vi.fn(async () => ({ ...fake.game, playerCount: fake.players.length })),
+    listPlayers: vi.fn(async () => fake.players.map((p) => ({ ...p }))),
+  };
+});
+
+vi.mock("../lib/events.js", () => events);
+
+import { handler } from "./join.js";
+
+function joinEvent(args: { deviceId: string; nickname: string; team?: "A" | "B"; ip?: string }) {
+  return {
+    body: JSON.stringify({
+      roomCode: "ABC234",
+      nickname: args.nickname,
+      team: args.team ?? "A",
+      deviceId: args.deviceId,
+    }),
+    headers: {},
+    requestContext: {
+      timeEpoch: 1_000,
+      http: { sourceIp: args.ip ?? "203.0.113.7" },
+      identity: { sourceIp: args.ip ?? "203.0.113.7" },
+    },
+  } as unknown as Parameters<typeof handler>[0];
+}
+
+async function run(evt: Parameters<typeof handler>[0]) {
+  return handler(evt, {} as never, (() => undefined) as never);
+}
+
+function bodyOf(response: Awaited<ReturnType<typeof handler>>): Record<string, unknown> {
+  return JSON.parse((response as { body: string }).body) as Record<string, unknown>;
+}
+
+function statusOf(response: Awaited<ReturnType<typeof handler>>): number {
+  return (response as { statusCode: number }).statusCode;
+}
+
+describe("join single-session", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fake.players = [];
+    ddb.send.mockImplementation(async (cmd: { input?: unknown }) => {
+      const input = (cmd?.input ?? {}) as { TransactItems?: unknown[]; Key?: unknown; UpdateExpression?: string };
+      if (Array.isArray(input.TransactItems)) {
+        const put = (input.TransactItems[0] as { Put?: { Item?: Record<string, unknown> } }).Put?.Item;
+        if (put && typeof put.playerId === "string" && typeof put.name === "string") {
+          fake.players.push({
+            playerId: put.playerId,
+            name: put.name,
+            deviceId: put.deviceId as string | undefined,
+          });
+        }
+        return {};
+      }
+      if (typeof input.UpdateExpression === "string" && input.Key) {
+        return {};
+      }
+      return {};
+    });
+  });
+
+  it("resumes the same playerId for the same device without growing counts", async () => {
+    const firstRes = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(firstRes)).toBe(201);
+    const first = bodyOf(firstRes);
+    const second = bodyOf(await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi2" })));
+    expect(second.playerId).toBe(first.playerId);
+    expect(second.resumed).toBe(true);
+    expect(fake.players).toHaveLength(1);
+  });
+
+  it("rejects the same nickname from another device with 409", async () => {
+    const firstRes = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(firstRes)).toBe(201);
+    const res = await run(joinEvent({ deviceId: "device-0002", nickname: " ravi " }));
+    expect(statusOf(res)).toBe(409);
+    expect(fake.players).toHaveLength(1);
+  });
+
+  it("admits 50 different nicknames from one shared NAT IP", async () => {
+    for (let i = 0; i < 50; i++) {
+      const res = await run(joinEvent({ deviceId: `device-${String(i).padStart(4,"0")}-x`, nickname: `P${i}`, ip: "203.0.113.7" }));
+      expect(statusOf(res)).toBe(201);
+    }
+    expect(fake.players).toHaveLength(50);
+  });
+});
