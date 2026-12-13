@@ -40,7 +40,7 @@ function cognitoUrl(): string {
 
 async function cognitoRequest<T>(target: string, payload: unknown): Promise<T> {
   if (!isCognitoConfigured()) {
-    throw new Error("Admin sign-in is not configured in this build. Use the offline demo instead.");
+    throw new Error("Admin sign-in is not configured in this build. Set the deployment's Cognito client ID and rebuild.");
   }
   let response: Response;
   try {
