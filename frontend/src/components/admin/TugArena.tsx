@@ -28,8 +28,6 @@ const MAX_PLAYERS = 5;
  */
 const TRAVEL_PER_UNIT = 1.2;
 const MAX_TRAVEL = 13;
-/** Extra pull toward the winner once the game is decided. */
-const WIN_DRAG = 3;
 /**
  * The winning squad lunges past the line while the losers are dragged in.
  * Same sign as the world slide, so the lead-pair gap grows instead of
@@ -74,9 +72,17 @@ export function TugArena({
   }, []);
 
   useEffect(() => {
+    if (winner) {
+      /* Freeze the heave at the whistle — the rigid world carry (not the
+         cord) sells the finish, so a stale burst must not pop the sag. */
+      setBurst(null);
+      if (burstTimer.current) window.clearTimeout(burstTimer.current);
+      prevOffset.current = offset;
+      return;
+    }
     const delta = offset - prevOffset.current;
     prevOffset.current = offset;
-    if (winner || delta === 0) return;
+    if (delta === 0) return;
     setReady(false);
     setBurst(delta > 0 ? "B" : "A");
     if (burstTimer.current) window.clearTimeout(burstTimer.current);
@@ -99,17 +105,23 @@ export function TugArena({
   const countA = clamp(Math.round(teamACount), 0, MAX_PLAYERS);
   const countB = clamp(Math.round(teamBCount), 0, MAX_PLAYERS);
   const clamped = clamp(offset, -100, 100);
-  const drag = winner === "A" ? -WIN_DRAG : winner === "B" ? WIN_DRAG : 0;
-  const worldX = clamp(clamped * TRAVEL_PER_UNIT, -MAX_TRAVEL, MAX_TRAVEL) + drag;
+  const pull = clamped / 100;
+  const liveWorld = clamp(clamped * TRAVEL_PER_UNIT, -MAX_TRAVEL, MAX_TRAVEL);
   /**
-   * The ribbon must cross the winning team's line: slide the cord (not the
-   * squads) the remaining distance from the rope midpoint to that line.
+   * Finish without slip: the whistle moves the whole `.tow-world`
+   * (squads + rope) as one rigid body so the braid never slides through
+   * the grips. The cord-local `finalSlide` only covers a small residual
+   * (≤ one hand spacing) that the world clamp cannot reach — a close
+   * early "Finish now" freezes near the live mark instead of teleporting
+   * the ribbon across the stage.
    */
   const lineX = winner === "A" ? RALLY_LINE_X : winner === "B" ? SCOUT_LINE_X : MID_X;
-  // The cord already drifts with the lead (world + follow + progressive
-  // heave), so the whistle only needs the small residual to the line.
-  const pull = clamped / 100;
-  const finalSlide = winner ? lineX - (MID_X + worldX * 16 + pull * 60 + pull * 200) : 0;
+  const ribbonLocal = MID_X + pull * 60 + pull * 200;
+  const MAX_FINAL_TRAVEL = 18;
+  const worldX = winner
+    ? clamp((lineX - ribbonLocal) / 16, -MAX_FINAL_TRAVEL, MAX_FINAL_TRAVEL)
+    : liveWorld;
+  const finalSlide = winner ? clamp(lineX - (worldX * 16 + ribbonLocal), -80, 80) : 0;
   const winnerCounter = winner === "A" ? -WIN_SURGE : winner === "B" ? WIN_SURGE : 0;
 
   const poseFor = (side: TugSide, index: number, count: number): TugPose => {
@@ -161,7 +173,7 @@ export function TugArena({
         </span>
       </div>
 
-      <div className="tow-world" style={{ transform: `translate3d(${worldX}%, 0, 0)` }}>
+      <div className={`tow-world${winner ? " is-final" : ""}`} style={{ transform: `translate3d(${worldX}%, 0, 0)` }}>
         {team("A", countA)}
         {team("B", countB)}
         <TugRopeSvg offset={clamped} countA={countA} countB={countB} burst={burst} phase={phase} finalSlide={finalSlide} />

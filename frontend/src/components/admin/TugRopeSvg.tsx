@@ -215,13 +215,15 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
       const pull = current / 100;
 
       // A fresh burst kicks the free span upward; it decays within a beat.
+      // The whistle kills the kick so the cord never jumps as poses swap.
+      if (st.phase === "final" && kick !== 0) kick = 0;
       if (st.burst !== prevBurst) {
         prevBurst = st.burst;
         if (st.burst) kick = -26;
       }
       kick *= Math.max(0, 1 - dt * 3.2);
 
-      const tension = st.burst ? 1 : Math.min(1, Math.abs(pull) * 0.6);
+      const tension = st.burst || st.phase === "final" ? 1 : Math.min(1, Math.abs(pull) * 0.6);
       const sag = st.phase === "lobby" ? 16 : 14 - tension * 10;
       const pullShift = pull * 60;
       // Progressive heave: the cord slips through the grips as the lead
@@ -229,8 +231,10 @@ export function TugRopeSvg({ offset, countA, countB, burst, phase, finalSlide }:
       // instead of snapping there at the whistle.
       const progTarget = pull * 200;
       prog += (progTarget - prog) * Math.min(1, dt * 5);
-      // Final cross: slow and heavy, only the last stretch to the line.
-      slide += (clamp(st.finalSlide, -700, 700) - slide) * Math.min(1, dt * 0.9);
+      // Final cross: small residual only (the rigid world carry does the
+      // work), so settle it on the same beat as the squads — never a slow
+      // creep that reads as the braid slipping through the grips.
+      slide += (clamp(st.finalSlide, -80, 80) - slide) * Math.min(1, dt * 3.0);
 
       const gripXs: number[] = [];
       for (let i = 0; i < count(st.countA); i++) gripXs.push(GRIP_X(st.countA, "A", i));
