@@ -1,13 +1,14 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
-import { TransactWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { TransactWriteCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   quizPointsForAnswer,
   ropeOffset,
+  DEVICE_ID_HEADER,
   SubmitRequestSchema,
   type OptionKey,
 } from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, skAnswer, ttl24h } from "../lib/dynamo.js";
-import { authPlayer, getGame, getPlayer } from "../lib/store.js";
+import { authPlayer, getGame, getPlayer, getSourceIp } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin, publishPlay } from "../lib/events.js";
 import { requestEarlyLock } from "../lib/earlyLock.js";
@@ -17,6 +18,41 @@ import { tugElapsedMs, tugPlayerFinished } from "../lib/tugProgress.js";
 function arrivalMs(event: Parameters<APIGatewayProxyHandlerV2>[0]): number {
   const t = (event.requestContext as unknown as { timeEpoch?: unknown })?.timeEpoch;
   return typeof t === "number" ? t : Date.now();
+}
+
+/** Read the stable per-phone id case-insensitively (API Gateway may re-case headers). */
+function deviceIdOf(event: Parameters<APIGatewayProxyHandlerV2>[0]): string | undefined {
+  const headers = event.headers as Record<string, string | undefined> | undefined;
+  if (!headers) return undefined;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === DEVICE_ID_HEADER && typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** Best-effort last-seen refresh. Never fails or delays the answer acknowledgement. */
+function refreshLastSeen(
+  event: Parameters<APIGatewayProxyHandlerV2>[0],
+  gameId: string,
+  playerId: string,
+  now: number,
+): void {
+  try {
+    void ddb
+      .send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK: pk(gameId), SK: skPlayer(playerId) },
+          UpdateExpression: "SET lastIp = :ip, lastSeenAt = :now",
+          ExpressionAttributeValues: { ":ip": getSourceIp(event), ":now": now },
+        }),
+      )
+      .catch(() => console.debug("[skip] submit last-seen refresh failed", { gameId }));
+  } catch {
+    console.debug("[skip] submit last-seen refresh failed", { gameId });
+  }
 }
 
 type CanceledAnswer =
@@ -139,7 +175,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const { qId, option } = parsed.data;
 
   const [player, game] = await Promise.all([
-    authPlayer(gameId, event.headers?.authorization).catch(() => null),
+    authPlayer(gameId, event.headers?.authorization, deviceIdOf(event)).catch(() => null),
     getGame(gameId),
   ]);
   if (!player) return unauthorized("Invalid or expired player token");
@@ -161,6 +197,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (game.status !== "ACTIVE") return conflict("Game is not accepting answers right now");
 
   const now = arrivalMs(event);
+  refreshLastSeen(event, gameId, player.playerId, now);
 
   if (game.gameType === "LIVE_QUIZ") {
     return submitQuiz(event, gameId, game, player, qId, option, now);
