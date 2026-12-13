@@ -2012,6 +2012,11 @@
   transform: rotate(3deg) translateY(5px);
 }
 
+/* Owner finale PNGs carry baked backgrounds — round the box so each reads as a card. */
+.owner-loss {
+  border-radius: var(--r-lg);
+}
+
 .finale-copy {
   min-width: 0;
 }
