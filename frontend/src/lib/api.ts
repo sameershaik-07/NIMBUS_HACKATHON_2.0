@@ -222,7 +222,14 @@ export function saveAdminJwt(jwt: string): void {
 export function loadAdminJwt(): string | null {
   try {
     localStorage.removeItem(adminJwtKey());
-    return currentAdminJwt() ?? sessionStorage.getItem(adminJwtKey());
+    const legacy = sessionStorage.getItem(adminJwtKey());
+    // Pre-removal demo sessions stored a "MOCK-ADMIN" placeholder here; it is
+    // not a real credential and must never unlock the console.
+    if (legacy === "MOCK-ADMIN") {
+      sessionStorage.removeItem(adminJwtKey());
+      return currentAdminJwt();
+    }
+    return currentAdminJwt() ?? legacy;
   } catch {
     return null;
   }
