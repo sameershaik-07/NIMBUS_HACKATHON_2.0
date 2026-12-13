@@ -32,3 +32,6 @@ NIMBUS_BUILDATHON_Problem_Statement.docx.pdf
 nimbus_cli_user_dev_accessKeys.csv
 .playwright-mcp/
 frontend/.playwright/
+
+# Superpowers execution scratch (ledger, briefs, review packages)
+.superpowers/
