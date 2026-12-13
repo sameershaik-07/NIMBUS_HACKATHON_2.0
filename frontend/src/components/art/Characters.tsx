@@ -44,6 +44,26 @@ export function avatarSrc(team: TeamSide): string {
   return `/arena/${ART_DIR[team]}/avatar.webp`;
 }
 
+/** Owner-supplied finale art — quiz winner + team loss PNGs (design 2026-12-13). */
+export const OWNER_QUIZ_WIN_SRC = "/teamA_6_win_card.webp";
+
+export function ownerLossSrc(team: TeamSide): string {
+  return team === "A" ? "/teamA_loss.png" : "/teamB_loss.png";
+}
+
+/** Quiz winnerText is `${name} Wins! (${score} pts)` — extract the name. */
+export function parseQuizWinnerName(winnerText: string): string {
+  return (winnerText.split(" Wins!")[0] ?? "").trim();
+}
+
+/** Frontend-only personal-outcome check vs stored nickname; false when either side is empty. */
+export function isQuizWinner(winnerText: string | undefined, nickname: string | null): boolean {
+  const winner = parseQuizWinnerName(winnerText ?? "");
+  const name = (nickname ?? "").trim();
+  if (!winner || !name) return false;
+  return winner.toLowerCase() === name.toLowerCase();
+}
+
 export function Character({
   team,
   pose = "idle",
