@@ -307,7 +307,7 @@ The SPA sends the Cognito ID token to API Gateway because the HTTP API JWT autho
 | Cold-start latency | Cold starts remain measurable and the submit SLO is unmet. Provisioned concurrency is disabled while the $1 budget alert has no valid destination; review its recurring cost and owner alert contact before enabling it |
 | Lambda account quota | Current regional concurrency quota is 10; higher bursts returned 503. Request to increase to 1,000 is open with AWS; repeat 100–500 player load tests after approval |
 | IAM scope | DynamoDB actions are restricted per Lambda to handler access patterns. Submit's `lambda:InvokeFunction` permission is scoped to `SchedulerLockFn` |
-| Demo network failure | Pre-recorded video + frontend mock mode |
+| Demo network failure | Pre-recorded video |
 
 ## 15. Verification results
 
