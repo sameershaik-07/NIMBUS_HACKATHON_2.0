@@ -52,6 +52,7 @@ vi.mock("../lib/store.js", async (importOriginal) => {
 
 vi.mock("../lib/events.js", () => events);
 
+import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { listPlayers } from "../lib/store.js";
 import { handler } from "./join.js";
 
@@ -202,10 +203,30 @@ describe("join single-session", () => {
     const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
     expect(statusOf(res)).toBe(201);
     const tx = ddb.send.mock.calls
-      .map(([cmd]) => (cmd as { input?: { TransactItems?: { Update?: { UpdateExpression?: string } }[] } }).input)
+      .map(
+        ([cmd]) =>
+          (cmd as { input?: { TransactItems?: { Update?: { UpdateExpression?: string } }[] } }).input,
+      )
       .find((input) => Array.isArray(input?.TransactItems));
+    expect(tx).toBeDefined();
     for (const item of tx?.TransactItems ?? []) {
       expect(item.Update?.UpdateExpression ?? "").not.toContain("#seq");
+    }
+    // Every bound placeholder must be referenced (DynamoDB 400s otherwise).
+    for (const [cmd] of ddb.send.mock.calls) {
+      if (!(cmd instanceof TransactWriteCommand)) continue;
+      for (const item of cmd.input.TransactItems ?? []) {
+        const update = item.Update;
+        if (!update) continue;
+        const scope = `${update.UpdateExpression ?? ""} ${update.ConditionExpression ?? ""}`;
+        const tokens = new Set(scope.match(/[:#][A-Za-z0-9_]+/g) ?? []);
+        for (const key of Object.keys((update.ExpressionAttributeValues ?? {}) as Record<string, unknown>)) {
+          expect(tokens.has(key), `${update.UpdateExpression} leaves ${key} unused`).toBe(true);
+        }
+        for (const key of Object.keys((update.ExpressionAttributeNames ?? {}) as Record<string, unknown>)) {
+          expect(tokens.has(key), `${update.UpdateExpression} leaves ${key} unused`).toBe(true);
+        }
+      }
     }
     expect(events.publishAdmin).toHaveBeenCalledWith(
       "ABC234", 6, expect.objectContaining({ type: "PLAYER_JOINED" }),

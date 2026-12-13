@@ -435,7 +435,6 @@ async function submitTug(
               ExpressionAttributeValues: {
                 ":p": points,
                 ":e": elapsedMs,
-                ":one": 1,
                 ":active": "ACTIVE",
                 ":ttl": Math.floor(now / 1000),
               },
