@@ -12,7 +12,7 @@ import { useRealtime } from "../lib/useRealtime";
 import { CountdownRing } from "../components/player/CountdownRing";
 import { QuestionCard } from "../components/player/QuestionCard";
 import { ScoreBug } from "../components/player/ScoreBug";
-import { Character, TEAMS } from "../components/art/Characters";
+import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, isQuizWinner, ownerLossSrc } from "../components/art/Characters";
 import { awardOnceForRoom, type Sticker } from "../game/collection";
 
 interface Verdict {
@@ -257,6 +257,8 @@ export function Play() {
   const finale = snap.finale ?? (winnerEvent ? { winnerText: winnerEvent.text, winningTeam: winnerEvent.team } : undefined);
   const winningTeam = finale?.winningTeam;
   const ownTeamWon = winningTeam && snap.team !== "SOLO" ? winningTeam === snap.team : null;
+  const storedNickname = typeof window === "undefined" ? null : window.localStorage.getItem("nimbus.nickname");
+  const showQuizWin = storedNickname ? isQuizWinner(finale?.winnerText, storedNickname) : true;
 
   const order = snap.order.length ? snap.order : (snap.bank ?? []).map((q) => q.qId);
   const cursorQid = order[cursor];
@@ -331,12 +333,38 @@ export function Play() {
                   pose="win"
                   className={`finale-mascot ${winningTeam === "A" ? "is-a" : "is-b"}`}
                 />
-                <Character
-                  team={winningTeam === "A" ? "B" : "A"}
-                  pose="lose"
-                  className="finale-mascot is-loser"
+                <img
+                  src={ownerLossSrc(winningTeam === "A" ? "B" : "A")}
+                  alt=""
+                  aria-hidden="true"
+                  loading="eager"
+                  decoding="async"
+                  draggable={false}
+                  className="finale-mascot is-loser owner-loss"
                 />
               </>
+            ) : snap.gameType === "LIVE_QUIZ" ? (
+              showQuizWin ? (
+                <img
+                  src={OWNER_QUIZ_WIN_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  loading="eager"
+                  decoding="async"
+                  draggable={false}
+                  className="finale-mascot is-a"
+                />
+              ) : (
+                <img
+                  src={ownerLossSrc("B")}
+                  alt=""
+                  aria-hidden="true"
+                  loading="eager"
+                  decoding="async"
+                  draggable={false}
+                  className="finale-mascot is-loser owner-loss"
+                />
+              )
             ) : (
               <>
                 <Character team="A" pose="idle" className="finale-mascot is-a" />
