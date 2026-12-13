@@ -117,18 +117,22 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 | Method | Path | Auth | Handler | Purpose |
 |---|---|---|---|---|
 | POST | `/games` | Cognito | `createGame` | Validate bank, allocate room code, store META+Q#, return code/URL/count |
-| POST | `/join` | public | `join` | Validate nickname/team/deviceId, atomic team-cap join, mint player token, publish `PLAYER_JOINED`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409` |
-| GET | `/state?gameId=` | player token | `getState` | Snapshot for play + resume (incl. bank for tug, active Q + remaining ms for quiz) |
+| POST | `/join` | public (+`deviceId`) | `join` | Validate nickname/team/deviceId, atomic team-cap join, mint player token, publish `PLAYER_JOINED`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409` |
+| GET | `/state?gameId=` | player token + `x-device-id` | `getState` | Snapshot for play + resume (incl. bank for tug, active Q + remaining ms for quiz) |
 | GET | `/games/{id}` | Cognito (owner) | `adminGet` | Admin snapshot: counts, rope offset, leaderboard, current Q, `seq` |
 | POST | `/games/{id}/start` | Cognito (owner) | `start` | Tug: activate already-shuffled player orders + `GAME_STARTED`. Quiz: push Q1 + arm scheduler |
 | POST | `/games/{id}/next` | Cognito (owner) | `next` | Push next question + arm scheduler (requires `QUESTION_RESULTS`; finishes past last Q) |
 | POST | `/games/{id}/lock` | Cognito (owner) | `lock` | Owner early lock: idempotent lock+reveal+leaderboard; DynamoDB rechecks status/index atomically |
 | POST | `/games/{id}/lock-public` | public after deadline/all answered | `lock` | Deadline/all-answered fallback for clients; the atomic condition rejects an early call |
 | POST | `/games/{id}/finish` | Cognito (owner) | `finish` | Force finish + winner resolution |
-| POST | `/games/{id}/submit` | player token | `submit` | Score one answer transactionally; return `{accepted correct points yourTotal seq}` promptly; all-answered lock and result publish run asynchronously |
+| POST | `/games/{id}/submit` | player token + `x-device-id` | `submit` | Score one answer transactionally; return `{accepted correct points yourTotal seq}` promptly; all-answered lock and result publish run asynchronously |
 
 Player token: `base64url(gameId.playerId.secret)` in `Authorization: Bearer …`; only `sha256(secret)` is stored;
 verified with `timingSafeEqual`. Kept in `localStorage` (survives refresh/tab close).
+Device binding: the client mints a stable `deviceId` (`nimbus.device.v1` in `localStorage`), sends it in the
+`/join` body, and repeats it in the `x-device-id` header (`DEVICE_ID_HEADER` in `shared/types.ts`) on every
+player-authed call (`/state`, `/submit`). Seats minted with a device id answer only to that device; pre-binding
+rows keep working. CORS `AllowHeaders` includes `x-device-id`.
 
 ---
 

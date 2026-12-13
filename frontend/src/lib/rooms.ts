@@ -5,6 +5,9 @@ export interface RecentRoom {
   gameType: GameType;
   questionCount: number;
   createdAt: number;
+  /** Server-issued shareable link (FRONTEND_BASE_URL). Preferred over
+   *  window.location.origin, which is a localhost URL when the host runs dev. */
+  joinUrl?: string;
 }
 
 const KEY = "nimbus.rooms.v1";

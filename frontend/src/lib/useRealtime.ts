@@ -48,7 +48,10 @@ export function useRealtime({
   }, [snapshotSeq]);
 
   useEffect(() => {
-    void cb.current.onSnapshot?.();
+    // One immediate snapshot per room/channel identity. (A second call here
+    // used to triple-fire /state on mount alongside the page's own refresh,
+    // exhausting the browser connection pool on slow phones until every
+    // attempt hit the abort timeout.)
     const unsub = subscribe({
       channel,
       gameId,
