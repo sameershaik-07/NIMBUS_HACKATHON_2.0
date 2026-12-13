@@ -48,7 +48,10 @@ function opAuth(jwt?: string): Record<string, string> {
 /** An auth failure will not heal by retrying; polling takes over instead. */
 function isAuthFailure(msg: WireMsg): boolean {
   const errors = msg.errors ?? [];
-  return errors.some((e) => e.errorType === "UnauthorizedException" || e.errorCode === 401);
+  return errors.some(
+    (e) => e.errorType === "UnauthorizedException" || e.errorType === "ForbiddenException" ||
+      e.errorCode === 401 || e.errorCode === 403,
+  );
 }
 
 /**
@@ -89,25 +92,34 @@ export function subscribe(opts: SubscribeOpts): () => void {
     }, timeoutMs);
   }
 
+  /**
+   * AppSync delivers `{"type":"data","event":["<stringified envelope>", …]}` —
+   * an ARRAY of JSON-stringified events (up to five per publish). Decode each
+   * one; a single object is accepted for local tests only.
+   */
   function handleData(raw: unknown): void {
-    let env: { seq: unknown; ts: unknown; event: unknown } | null = null;
-    try {
-      const parsed: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
-      if (typeof parsed === "object" && parsed !== null) {
-        env = parsed as { seq: unknown; ts: unknown; event: unknown };
+    const payloads: unknown[] = Array.isArray(raw) ? raw : [raw];
+    for (const payload of payloads) {
+      let env: { seq: unknown; ts: unknown; event: unknown } | null = null;
+      try {
+        const parsed: unknown = typeof payload === "string" ? JSON.parse(payload) : payload;
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+          env = parsed as { seq: unknown; ts: unknown; event: unknown };
+        }
+      } catch {
+        continue;
       }
-    } catch {
-      return;
+      if (!env || typeof env.seq !== "number" || !env.event || typeof env.event !== "object") continue;
+      const seq: number = env.seq;
+      if (seq <= maxSeq) continue; // duplicate or snapshot already has it
+      if (seq > maxSeq + 1) opts.onGap?.(); // a jump means a frame was lost → snapshot repair
+      maxSeq = seq;
+      opts.onEvent({
+        seq,
+        ts: typeof env.ts === "number" ? env.ts : Date.now(),
+        event: env.event as PlayEvent | AdminEvent,
+      });
     }
-    if (!env || typeof env.seq !== "number") return; // stale or malformed
-    const seq: number = env.seq;
-    if (seq <= maxSeq) return; // duplicate or snapshot already has it
-    maxSeq = seq;
-    opts.onEvent({
-      seq,
-      ts: typeof env.ts === "number" ? env.ts : Date.now(),
-      event: env.event as PlayEvent | AdminEvent,
-    });
   }
 
   function connect(): void {
@@ -131,8 +143,7 @@ export function subscribe(opts: SubscribeOpts): () => void {
       }
     }, 10_000);
 
-    sock.onopen = () => {
-      sock.send(JSON.stringify({ type: "connection_init" }));
+    const sendSubscribe = () => {
       sock.send(
         JSON.stringify({
           id: subId,
@@ -141,6 +152,11 @@ export function subscribe(opts: SubscribeOpts): () => void {
           authorization: opAuth(opts.jwt),
         }),
       );
+    };
+
+    sock.onopen = () => {
+      // The protocol requires connection_ack before any subscribe message.
+      sock.send(JSON.stringify({ type: "connection_init" }));
     };
 
     sock.onmessage = (m) => {
@@ -153,6 +169,7 @@ export function subscribe(opts: SubscribeOpts): () => void {
       if (msg.type === "connection_ack") {
         clearTimeout(openTimer);
         armKaWatchdog(typeof msg.connectionTimeoutMs === "number" ? msg.connectionTimeoutMs : 300_000);
+        sendSubscribe();
         return;
       }
       if (msg.type === "ka") {
@@ -175,15 +192,22 @@ export function subscribe(opts: SubscribeOpts): () => void {
         handleData(msg.event);
         return;
       }
-      if (msg.type === "connection_error" || msg.type === "error") {
+      if (
+        msg.type === "connection_error" || msg.type === "error" ||
+        msg.type === "subscribe_error" || msg.type === "broadcast_error"
+      ) {
         if (isAuthFailure(msg)) {
+          // Expired/wrong key or JWT: do not reconnect forever, fall back to polling.
           fatal = true;
           status("offline");
-          try {
-            sock.close();
-          } catch {
-            /* already closed */
-          }
+        } else if (msg.type === "subscribe_error") {
+          // A rejected subscription leaves a ka-fed socket with no events.
+          status("offline");
+        }
+        try {
+          sock.close();
+        } catch {
+          /* already closed */
         }
       }
     };
