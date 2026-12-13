@@ -8,7 +8,13 @@ describe("JoinRequestSchema", () => {
   });
 
   it("still rejects codes outside the room alphabet", () => {
-    expect(() => JoinRequestSchema.parse({ roomCode: "ABC10O", nickname: "Ada" })).toThrow();
+    expect(() =>
+      JoinRequestSchema.parse({ roomCode: "ABC10O", nickname: "Ada", deviceId: "test-device-1" }),
+    ).toThrow();
+  });
+
+  it("rejects joins without a device id", () => {
+    expect(() => JoinRequestSchema.parse({ roomCode: "ABC234", nickname: "Ada" })).toThrow();
   });
 
   it("accepts a join with deviceId and flags resumed responses", () => {

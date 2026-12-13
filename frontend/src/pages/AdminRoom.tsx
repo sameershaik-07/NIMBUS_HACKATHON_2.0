@@ -10,6 +10,7 @@ import { ControlsBar } from "../components/admin/ControlsBar";
 import { TugArena } from "../components/admin/TugArena";
 import { GoldenDraw } from "../components/admin/GoldenDraw";
 import { api, loadAdminJwt } from "../lib/api";
+import { listRecentRooms } from "../lib/rooms";
 import { getValidAdminJwt } from "../lib/auth";
 import { sfx } from "../lib/sounds";
 import { haptics } from "../lib/haptics";
@@ -151,7 +152,15 @@ export function AdminRoom() {
     );
   }
 
-  const joinUrl = `${window.location.origin}/join/${code}`;
+  // Prefer the server-issued join link (built on FRONTEND_BASE_URL, always a
+  // phone-reachable https URL). window.location.origin is only the fallback —
+  // when the host runs `npm run dev`, the origin is a localhost URL that no
+  // player phone can open, which used to surface as "room isn't answering".
+  const storedJoinUrl = listRecentRooms().find((room) => room.code === code)?.joinUrl;
+  const joinUrl =
+    storedJoinUrl && /^https?:\/\//.test(storedJoinUrl)
+      ? storedJoinUrl
+      : `${window.location.origin}/join/${code}`;
   const quiz = snap.gameType === "LIVE_QUIZ";
   const finished = snap.status === "FINISHED";
   const unbalanced = snap.gameType === "TUG_OF_WAR" && Math.abs(snap.teamA.count - snap.teamB.count) >= 2;

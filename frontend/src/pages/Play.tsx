@@ -51,10 +51,15 @@ export function Play() {
   const awardedRef = useRef(false);
   const lockRequested = useRef<Set<string>>(new Set());
   const lastTick = useRef(-1);
+  // Snapshot polls overlap on slow links (mount refresh + realtime
+  // onSnapshot + 2.5 s offline interval). Serialize them so concurrent
+  // /state fetches can't exhaust the connection pool and all abort.
+  const inflightRef = useRef(false);
 
   const refresh = useCallback(async () => {
     const token = tokenRef.current;
-    if (!token) return;
+    if (!token || inflightRef.current) return;
+    inflightRef.current = true;
     try {
       const next = await api.state(code, token);
       setSnap(next);
@@ -65,6 +70,8 @@ export function Play() {
       } else {
         setErr(error instanceof Error ? error.message : "Couldn't load the game state.");
       }
+    } finally {
+      inflightRef.current = false;
     }
   }, [code]);
 
@@ -245,8 +252,15 @@ export function Play() {
         <div className="state-card panel">
           <h1>The room isn&apos;t answering.</h1>
           <p>{err}</p>
+          <p className="flow-footnote">
+            Check this phone&apos;s connection, then try again — your seat is saved,
+            or ask the host to reshare the join link.
+          </p>
           <div className="row">
-            <Link className="btn" to={`/join/${code}`}>
+            <button className="btn" type="button" onClick={() => void refresh()}>
+              Try again
+            </button>
+            <Link className="btn btn-secondary" to={`/join/${code}`}>
               Rejoin this room
             </Link>
             <Link className="btn btn-secondary" to="/">

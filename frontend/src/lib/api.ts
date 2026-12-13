@@ -156,6 +156,9 @@ export const api = {
     return call<PlayerSnapshot>(`/state?gameId=${encodeURIComponent(gameId.toUpperCase())}`, {
       auth: token,
       deviceId: getDeviceId(),
+      // Tug banks ride along on /state after start; phones on slow mobile
+      // links need longer than the default 12 s to pull them in.
+      timeoutMs: 20_000,
     });
   },
 

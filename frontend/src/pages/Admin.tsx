@@ -390,7 +390,7 @@ export function Admin() {
       });
       const roomCode = response.roomCode;
       const questionCount = response.questionCount;
-      rememberRoom({ code: roomCode, gameType, questionCount });
+      rememberRoom({ code: roomCode, gameType, questionCount, joinUrl: response.joinUrl });
       nav(`/admin/room/${roomCode}`);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
