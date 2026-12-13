@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Check, Copy, Crown, ExternalLink, Users } from "lucide-react";
 import type { AdminEvent } from "../../../shared/types";
@@ -122,11 +122,17 @@ export function AdminRoom() {
     }
   }
 
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
+
   async function copyLink(joinUrl: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(joinUrl);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 1800);
     } catch {
       /* the URL is shown below */
     }

@@ -359,7 +359,9 @@ export function Admin() {
       }
       const { rows, errors } = parseCsv(text);
       setBankErrors(errors);
-      if (rows.length > 0) setBankText(JSON.stringify(rows, null, 2));
+      // Never install a truncated bank: invalid rows must be fixed in the file
+      // and re-uploaded (FR-03 rejects partial banks).
+      if (errors.length === 0 && rows.length > 0) setBankText(JSON.stringify(rows, null, 2));
     };
     reader.readAsText(file);
   }

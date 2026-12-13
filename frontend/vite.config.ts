@@ -10,7 +10,9 @@ export default defineConfig(({ mode }) => {
     esbuild: { legalComments: "inline" },
     build: {
       outDir: "dist",
-      sourcemap: true,
+      // No source maps in production: the bundle ships to a public CDN and
+      // maps would publish full source plus inlined config.
+      sourcemap: false,
       chunkSizeWarningLimit: 600,
     },
     server: {

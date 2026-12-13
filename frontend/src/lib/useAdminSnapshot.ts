@@ -30,9 +30,9 @@ export function useAdminSnapshot(code: string): {
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), 2000);
-    return () => clearInterval(t);
   }, [refresh]);
 
+  // Polling cadence is owned by useRealtime (slow poll while live, fast poll
+  // while offline) so the admin screen never runs two overlapping intervals.
   return { snap, err, refresh };
 }

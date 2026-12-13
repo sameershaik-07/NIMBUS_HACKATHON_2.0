@@ -122,7 +122,7 @@
 }
 
 .nav-join {
-  min-height: 40px;
+  min-height: 48px;
   padding: 9px 16px;
   box-shadow: 2px 2px 0 var(--gold);
 }
@@ -131,8 +131,8 @@
   display: none;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   border: 2px solid var(--ink);
   border-radius: 50%;
   background: transparent;
@@ -2264,6 +2264,7 @@
 .auth-text-button {
   display: block;
   margin: 12px auto 0;
+  min-height: 48px;
   padding: 8px 10px;
   border: 0;
   background: transparent;
@@ -2763,8 +2764,8 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 50%;
   background: transparent;
@@ -4475,7 +4476,7 @@
   }
 
   .nav-join {
-    min-height: 38px;
+    min-height: 48px;
     padding: 8px 11px;
     font-size: 12px;
   }

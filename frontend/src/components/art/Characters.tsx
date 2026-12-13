@@ -58,9 +58,14 @@ export function parseQuizWinnerName(winnerText: string): string {
 }
 
 /** Read the stored join nickname without ever throwing (private-mode storage may block). */
-export function readStoredNickname(): string | null {
+export function readStoredNickname(roomCode?: string): string | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage.getItem("nimbus.nickname");
+    if (typeof window === "undefined") return null;
+    if (roomCode) {
+      const perRoom = window.localStorage.getItem(`nimbus.${roomCode.toUpperCase()}.nickname`);
+      if (perRoom) return perRoom;
+    }
+    return window.localStorage.getItem("nimbus.nickname");
   } catch {
     return null;
   }
