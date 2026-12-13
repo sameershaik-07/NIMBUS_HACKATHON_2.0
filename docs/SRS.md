@@ -88,7 +88,7 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 |---|---|
 | `META` | `gameId gameType status adminSub questionIds[] questionCount timeLimitSec pointsPerQuestion currentQuestionIndex questionStartedAt questionDeadlineAt answeredThisQuestion teamACount/BCount teamAScore/BScore teamATimeMs/BTimeMs playerCount playersFinished seq createdAt ttl` |
 | `Q#` | `qId text options{A..D} correctOption(server-only) ttl` |
-| `P#` | `playerId name team score totalTimeMs order[] answeredCount finished lastStepAt tokenHash ttl` |
+| `P#` | `playerId name team score totalTimeMs order[] answeredCount finished lastStepAt tokenHash deviceId joinIp lastIp lastSeenAt ttl` (`deviceId` pins one seat per phone; IPs are best-effort signal, never a block) |
 | `A#` | `qId selectedOption correct points elapsedMs ts` — doubles as idempotency key + audit trail |
 
 ### Access patterns (no scans; no GSIs)
@@ -97,6 +97,7 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 |---|---|
 | Create room | `Put META condition attribute_not_exists(PK)` (retry ≤5 on code collision) + `BatchWrite Q#` (retry `UnprocessedItems` with bounded exponential backoff) |
 | Join + team cap | `TransactWrite: Put P# (not_exists) + Update META (status=LOBBY, ADD playerCount/seq, teamXCount+1 IF <5)`; transient hot-META conflicts retry up to eight times with capped exponential jitter; Tug order is securely shuffled and saved in `P#` at join |
+| Join single-session resume + nickname lock | Reuses the `Query PK + begins_with(SK=P#)` pattern (`playerId, #n, deviceId` projection) — no scan, no new GSI. Exact `deviceId` match in code → idempotent resume: `Update P# (tokenHash/lastIp/lastSeenAt)`, same `playerId`, `resumed:true`, no META write, no broadcast. Else case-insensitive `normalizeName` match → `409 name taken`. Fresh joins store `deviceId/joinIp/lastIp/lastSeenAt`; `/state` + `/submit` enforce the pin via `x-device-id` with a best-effort `lastIp/lastSeenAt` refresh that never fails the response |
 | Submit (both games) | `TransactWrite: Put A# (not_exists) + Update P# (ADD score/time/answeredCount) + Update META (ADD counters/seq, conditional on status+index)`; transient transaction conflicts retry with bounded jitter, and quiz's all-answered transition asynchronously invokes the idempotent scheduler-lock handler after commit |
 | Start quiz / next | `Update META condition status=Lobby/Results` + `BatchGet Q#` + publish + `scheduleLock` |
 | Lock | `Update META condition status=ACTIVE AND index=:i AND (owner OR deadline passed OR all answered)` (idempotent; scheduler + early-lock + admin converge); derive timeout-adjusted leaderboard values without writing 1 timeout update per player |
@@ -116,7 +117,7 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 | Method | Path | Auth | Handler | Purpose |
 |---|---|---|---|---|
 | POST | `/games` | Cognito | `createGame` | Validate bank, allocate room code, store META+Q#, return code/URL/count |
-| POST | `/join` | public | `join` | Validate nickname/team, atomic team-cap join, mint player token, publish `PLAYER_JOINED` |
+| POST | `/join` | public | `join` | Validate nickname/team/deviceId, atomic team-cap join, mint player token, publish `PLAYER_JOINED`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409` |
 | GET | `/state?gameId=` | player token | `getState` | Snapshot for play + resume (incl. bank for tug, active Q + remaining ms for quiz) |
 | GET | `/games/{id}` | Cognito (owner) | `adminGet` | Admin snapshot: counts, rope offset, leaderboard, current Q, `seq` |
 | POST | `/games/{id}/start` | Cognito (owner) | `start` | Tug: activate already-shuffled player orders + `GAME_STARTED`. Quiz: push Q1 + arm scheduler |
