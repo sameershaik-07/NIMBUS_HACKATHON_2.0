@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Check, Copy, Crown, ExternalLink, Users } from "lucide-react";
 import type { AdminEvent } from "../../../shared/types";
 import { PageHeader } from "../components/site/PageHeader";
-import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, TeamAvatar, ownerLossSrc } from "../components/art/Characters";
+import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, TeamAvatar } from "../components/art/Characters";
 import { LobbyPanel } from "../components/admin/LobbyPanel";
 import { QuizBoard } from "../components/admin/QuizBoard";
 import { ControlsBar } from "../components/admin/ControlsBar";
@@ -375,39 +375,17 @@ export function AdminRoom() {
             <section className={`arena-winner ${tugWinner ? `winner-${tugWinner.toLowerCase()}` : ""}`}>
               <div className="arena-winner-art" aria-hidden="true">
                 {tugWinner ? (
-                  <>
-                    <Character team={tugWinner} pose="win" className="winner-mascot" />
-                    <img
-                      src={ownerLossSrc(tugWinner === "A" ? "B" : "A")}
-                      alt=""
-                      aria-hidden="true"
-                      loading="eager"
-                      decoding="async"
-                      draggable={false}
-                      className="winner-mascot is-losers owner-loss"
-                    />
-                  </>
+                  <Character team={tugWinner} pose="win" className="winner-mascot" />
                 ) : (
-                  <>
-                    <img
-                      src={OWNER_QUIZ_WIN_SRC}
-                      alt=""
-                      aria-hidden="true"
-                      loading="eager"
-                      decoding="async"
-                      draggable={false}
-                      className="winner-mascot"
-                    />
-                    <img
-                      src={ownerLossSrc("B")}
-                      alt=""
-                      aria-hidden="true"
-                      loading="eager"
-                      decoding="async"
-                      draggable={false}
-                      className="winner-mascot is-losers owner-loss"
-                    />
-                  </>
+                  <img
+                    src={OWNER_QUIZ_WIN_SRC}
+                    alt=""
+                    aria-hidden="true"
+                    loading="eager"
+                    decoding="async"
+                    draggable={false}
+                    className="winner-mascot"
+                  />
                 )}
               </div>
               <div className="arena-winner-copy">
