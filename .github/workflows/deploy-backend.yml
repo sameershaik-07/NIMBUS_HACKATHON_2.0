@@ -3,7 +3,8 @@ name: deploy-backend
 # Auto backend deploy on push to main (backend/shared) + manual dispatch.
 # Requires secrets on the `production` environment:
 # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, SAM_ARTIFACT_BUCKET
-# Optional vars on `production`: FRONTEND_BASE_URL (falls back to live CloudFront URL).
+# Optional vars on `production`: FRONTEND_BASE_URL (falls back to live CloudFront URL),
+# NOTIFICATION_EMAIL (owner inbox for CloudWatch alarms + $1 budget; placeholder default delivers nowhere).
 on:
   push:
     branches: [main]
@@ -41,12 +42,15 @@ jobs:
       - working-directory: backend
         env:
           FRONTEND_BASE_URL: ${{ vars.FRONTEND_BASE_URL || inputs.frontend_base_url || 'https://de5hg6our9u2p.cloudfront.net' }}
+          NOTIFICATION_EMAIL: ${{ vars.NOTIFICATION_EMAIL }}
         run: |
           npm ci
           npm run build
           sam build
+          OVERRIDES="FrontendBaseUrl=$FRONTEND_BASE_URL"
+          if [ -n "$NOTIFICATION_EMAIL" ]; then OVERRIDES="$OVERRIDES NotificationEmail=$NOTIFICATION_EMAIL"; fi
           sam deploy --no-confirm-changeset --no-fail-on-empty-changeset \
             --stack-name nimbus-arena-dev \
             --s3-bucket "${{ secrets.SAM_ARTIFACT_BUCKET }}" \
             --capabilities CAPABILITY_IAM \
-            --parameter-overrides "FrontendBaseUrl=$FRONTEND_BASE_URL"
+            --parameter-overrides "$OVERRIDES"

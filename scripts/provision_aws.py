@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Wire a deployed NIMBUS Arena stack into the frontend and (optionally) redeploy it.
 
-Why this exists: CloudFormation cannot return an AppSync API-key value, and the
-frontend needs that key to subscribe to /play/*. This script resolves the stack
-outputs, reuses a live key or creates one, writes the ignored `frontend/.env`,
-and can build + upload the SPA in the correct order (env first, then Vite build).
+Why this exists: the play subscribe key rotates out-of-band (AppSync console or
+this script), so the template stays key-free and the frontend needs the value to
+subscribe to /play/*. This script resolves the stack outputs, reuses a live key
+or creates one, writes the ignored `frontend/.env`, and can build + upload the
+SPA in the correct order (env first, then Vite build).
 
 No secret is printed. The key lands only in the git-ignored frontend/.env.
 
@@ -79,7 +80,7 @@ def live_play_api_key(appsync: Any, api_id: str, days: int) -> str:
     return created["Id"]
 
 
-def env_lines(out: dict[str, str], api_key: str) -> str:
+def env_lines(out: dict[str, str], api_key: str, region: str) -> str:
     required = ["HttpApiUrl", "EventHttpDomain", "EventRealtimeDomain", "UserPoolId", "UserPoolClientId"]
     missing = [name for name in required if not out.get(name)]
     if missing:
@@ -96,10 +97,9 @@ def env_lines(out: dict[str, str], api_key: str) -> str:
             f"VITE_EVENT_HTTP={bare(out['EventHttpDomain'], 'https://')}",
             f"VITE_EVENT_REALTIME={bare(out['EventRealtimeDomain'], 'wss://')}",
             f"VITE_EVENT_API_KEY={api_key}",
-            f"VITE_COGNITO_REGION={os.environ.get('AWS_REGION', 'ap-south-1')}",
+            f"VITE_COGNITO_REGION={region}",
             f"VITE_COGNITO_USER_POOL_ID={out['UserPoolId']}",
             f"VITE_COGNITO_CLIENT_ID={out['UserPoolClientId']}",
-            "VITE_MOCK=false",
             "",
         ]
     )
@@ -114,10 +114,7 @@ def create_admin(cognito: Any, pool_id: str, email: str) -> None:
         cognito.admin_create_user(
             UserPoolId=pool_id,
             Username=username,
-            UserAttributes=[
-                {"Name": "email", "Value": email},
-                {"Name": "email_verified", "Value": "true"},
-            ],
+            UserAttributes=[{"Name": "email", "Value": email}],
             MessageAction="SUPPRESS",
         )
         print(f"created Cognito admin {username}")
@@ -131,6 +128,9 @@ def create_admin(cognito: Any, pool_id: str, email: str) -> None:
     except ClientError as exc:
         fail(f"cannot set admin password: {exc.response.get('Error', {}).get('Message', exc)}")
     print(f"admin ready: username={username} (password not printed)")
+    print("owner step: confirm the address owns this inbox, then mark it verified")
+    print("  (Cognito console → user → email_verified, or admin-update-user-attributes).")
+    print("Self-service password reset only works once the email is verified.")
 
 
 def run(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
@@ -144,22 +144,21 @@ def deploy_frontend(out: dict[str, str], bucket: str) -> None:
     run(["npm", "--prefix", "frontend", "run", "build"])
     run(["aws", "s3", "sync", str(FRONTEND / "dist"), f"s3://{bucket}", "--delete"])
     distribution = out.get("SiteDistributionId")
-    if distribution:
-        subprocess.run(
-            [
-                "aws",
-                "cloudfront",
-                "create-invalidation",
-                "--distribution-id",
-                distribution,
-                "--paths",
-                "/*",
-                "--output",
-                "text",
-            ],
-            cwd=ROOT,
-            check=False,
-        )
+    if not distribution:
+        fail("stack output SiteDistributionId is missing — cannot invalidate the CDN")
+    run(
+        [
+            "aws",
+            "cloudfront",
+            "create-invalidation",
+            "--distribution-id",
+            distribution,
+            "--paths",
+            "/*",
+            "--output",
+            "text",
+        ]
+    )
     print(f"frontend uploaded to s3://{bucket}")
 
 
@@ -185,7 +184,7 @@ def main() -> None:
     api_key = live_play_api_key(appsync, api_id, args.api_key_days)
 
     if not args.no_env:
-        ENV_FILE.write_text(env_lines(out, api_key), encoding="utf-8")
+        ENV_FILE.write_text(env_lines(out, api_key, args.region), encoding="utf-8")
         print(f"wrote {ENV_FILE.relative_to(ROOT)} (values redacted)")
 
     if args.create_admin:
