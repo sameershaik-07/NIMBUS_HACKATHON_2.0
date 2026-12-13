@@ -40,6 +40,33 @@ export interface PlayerRow {
   finished: boolean;
   lastStepAt: number;
   tokenHash: string;
+  deviceId?: string;
+  joinIp?: string;
+  lastIp?: string;
+  lastSeenAt?: number;
+}
+
+/** Case-insensitive nickname key for the per-room reservation check. */
+export function normalizeName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** Best-effort client IP from API Gateway (REST `identity` or HTTP `http`). */
+export function getSourceIp(event: unknown): string | undefined {
+  if (typeof event !== "object" || event === null) return undefined;
+  const rc = (event as { requestContext?: unknown }).requestContext;
+  if (typeof rc !== "object" || rc === null) return undefined;
+  const httpIp = (rc as { http?: unknown }).http;
+  if (typeof httpIp === "object" && httpIp !== null) {
+    const ip = (httpIp as { sourceIp?: unknown }).sourceIp;
+    if (typeof ip === "string" && ip.length > 0) return ip;
+  }
+  const identity = (rc as { identity?: unknown }).identity;
+  if (typeof identity === "object" && identity !== null) {
+    const ip = (identity as { sourceIp?: unknown }).sourceIp;
+    if (typeof ip === "string" && ip.length > 0) return ip;
+  }
+  return undefined;
 }
 
 export async function getGame(gameId: string): Promise<GameMeta | null> {
@@ -120,10 +147,14 @@ export async function batchGetItems<T>(keys: Record<string, string>[], consisten
   return results.flat();
 }
 
-/** Verify `Authorization: Bearer <playerToken>` for /state and /submit. */
+/** Verify `Authorization: Bearer <playerToken>` for /state and /submit.
+ * When the seat is pinned to a device, the caller must present the same
+ * `deviceId` (via `x-device-id`). Seats created before pinning have no
+ * `deviceId` and keep working without it. */
 export async function authPlayer(
   gameId: string,
   authHeader: string | undefined,
+  deviceId?: string,
 ): Promise<PlayerRow | null> {
   if (!authHeader?.startsWith("Bearer ")) return null;
   const parsed = parsePlayerToken(authHeader.slice(7));
@@ -131,5 +162,6 @@ export async function authPlayer(
   const row = await getPlayer(gameId, parsed.playerId);
   if (!row) return null;
   if (!secretsEqual(row.tokenHash, hashSecret(parsed.secret))) return null;
+  if (row.deviceId && row.deviceId !== deviceId) return null;
   return row;
 }
