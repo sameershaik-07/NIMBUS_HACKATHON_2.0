@@ -185,6 +185,34 @@ describe("join single-session", () => {
     expect(bodyOf(res).error).toContain("name is taken");
   });
 
+  it("allocates the broadcast seq exactly once, outside the join transaction", async () => {
+    ddb.send.mockImplementation(async (cmd: { input?: unknown }) => {
+      const input = (cmd?.input ?? {}) as { TransactItems?: unknown[]; Key?: unknown; UpdateExpression?: string };
+      if (Array.isArray(input.TransactItems)) {
+        fake.players.push({ playerId: "p-1", name: "Ravi", deviceId: "device-0001" });
+        return {};
+      }
+      if (typeof input.UpdateExpression === "string" && input.Key) {
+        // allocateSeq is the SOLE seq bump: the transaction must not bump #seq.
+        expect(input.UpdateExpression).toBe("ADD #seq :one");
+        return { Attributes: { seq: 6 } };
+      }
+      return {};
+    });
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(res)).toBe(201);
+    const tx = ddb.send.mock.calls
+      .map(([cmd]) => (cmd as { input?: { TransactItems?: { Update?: { UpdateExpression?: string } }[] } }).input)
+      .find((input) => Array.isArray(input?.TransactItems));
+    for (const item of tx?.TransactItems ?? []) {
+      expect(item.Update?.UpdateExpression ?? "").not.toContain("#seq");
+    }
+    expect(events.publishAdmin).toHaveBeenCalledWith(
+      "ABC234", 6, expect.objectContaining({ type: "PLAYER_JOINED" }),
+    );
+    expect((bodyOf(res).snapshot as { seq: number }).seq).toBe(6);
+  });
+
   it("admits 50 different nicknames from one shared NAT IP", async () => {
     for (let i = 0; i < 50; i++) {
       const res = await run(joinEvent({ deviceId: `device-${String(i).padStart(4,"0")}-x`, nickname: `P${i}`, ip: "203.0.113.7" }));

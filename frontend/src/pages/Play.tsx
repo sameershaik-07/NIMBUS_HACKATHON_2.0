@@ -50,6 +50,12 @@ export function Play() {
   const awardedRef = useRef(false);
   const lockRequested = useRef<Set<string>>(new Set());
   const lastTick = useRef(-1);
+  // Latest snapshot for retry loops that must survive snap updates (reading
+  // `snap` directly would re-trigger their effect and cancel the chain).
+  const snapRef = useRef<PlayerSnapshot | null>(null);
+  useEffect(() => {
+    snapRef.current = snap;
+  }, [snap]);
   // Snapshot polls overlap on slow links (mount refresh + realtime
   // onSnapshot + 2.5 s offline interval). Serialize them so concurrent
   // /state fetches can't exhaust the connection pool and all abort.
@@ -164,8 +170,9 @@ export function Play() {
 
   // The server scheduler locks at the deadline; this client fallback closes
   // the race when the scheduler is late. A phone clock running fast can hit
-  // zero before the server deadline, so retry until the snapshot shows the
-  // question locked instead of firing once.
+  // zero before the server deadline, so retry with backoff until the snapshot
+  // shows the question locked. The loop reads snapRef (not snap) so snapshot
+  // refreshes don't re-trigger this effect and cancel the chain.
   useEffect(() => {
     if (!snap || snap.gameType !== "LIVE_QUIZ" || snap.status !== "ACTIVE" || !snap.activeQuestion) return;
     if (remaining > 0) return;
@@ -173,8 +180,14 @@ export function Play() {
     if (lockRequested.current.has(qId)) return;
     lockRequested.current.add(qId);
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const request = async (attempt: number): Promise<void> => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (ms: number, fn: () => void) => {
+      const timer = setTimeout(() => {
+        if (!cancelled) fn();
+      }, ms);
+      timers.push(timer);
+    };
+    const poll = async (attempt: number): Promise<void> => {
       if (cancelled) return;
       try {
         await api.lockPublic(code, index);
@@ -183,14 +196,22 @@ export function Play() {
       }
       await refresh();
       if (cancelled) return;
-      timer = setTimeout(() => void request(attempt + 1), Math.min(1500 * (attempt + 1), 5000));
+      const current = snapRef.current;
+      const moved =
+        !current || current.status !== "ACTIVE" || current.activeQuestion?.qId !== qId ||
+        current.lastReveal?.qId === qId;
+      if (!moved && attempt < 12) {
+        later(Math.min(1500 * (attempt + 1), 5000), () => void poll(attempt + 1));
+      }
     };
-    void request(0);
+    void poll(0);
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      timers.forEach(clearTimeout);
     };
-  }, [remaining, snap, code, refresh]);
+    // remaining + code only: snap updates flow through snapRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remaining, code]);
 
   useEffect(() => {
     if (!snap || snap.status !== "FINISHED" || awardedRef.current) return;

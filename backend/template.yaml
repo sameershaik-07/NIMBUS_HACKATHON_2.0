@@ -550,6 +550,11 @@ Resources:
     Properties:
       LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/finish
       RetentionInDays: 7
+  RoomInfoLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /nimbus/${AWS::StackName}/lambda/room-info
+      RetentionInDays: 7
 
   StartScheduleFailureMetric:
     Type: AWS::Logs::MetricFilter

@@ -165,12 +165,23 @@ describe("tug finishing", () => {
 
     const response = await handler(submitEvent(), {} as never, (() => undefined) as never);
     expect((response as { statusCode: number }).statusCode).toBe(200);
+    // Sole allocation: neither the scoring transaction nor the finish repair
+    // may bump #seq — allocateSeq owns the broadcast sequence.
+    const updates = ddb.send.mock.calls
+      .map(([cmd]) => cmd)
+      .filter((cmd) => cmd instanceof TransactWriteCommand)
+      .flatMap((cmd) => (cmd as TransactWriteCommand).input.TransactItems ?? []);
+    for (const item of updates) {
+      expect(item.Update?.UpdateExpression ?? "").not.toContain("#seq");
+    }
     expect(events.publishAdmin).toHaveBeenCalledWith(
       "ABC234", 11, expect.objectContaining({ type: "ROPE_UPDATE" }),
     );
     expect(events.publishPlay).toHaveBeenCalledWith(
       "ABC234", 11, expect.objectContaining({ type: "ROPE_UPDATE" }),
     );
+    // The response carries the published seq, not a stale read-after-write value.
+    expect((JSON.parse((response as { body: string }).body) as { seq: number }).seq).toBe(11);
   });
 
   it("forwards the device id to auth on submit", async () => {
