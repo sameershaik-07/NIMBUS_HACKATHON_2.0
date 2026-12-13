@@ -19,8 +19,17 @@ describe("allocateSeq", () => {
     expect(input.input.ReturnValues).toBe("ALL_NEW");
   });
 
-  it("returns null when the room has expired", async () => {
+  it("returns null when the update yields no attributes", async () => {
     ddb.send.mockResolvedValue({});
     expect(await allocateSeq("ABC234")).toBeNull();
+  });
+
+  it("throws when the room is gone so callers fall back to the read seq", async () => {
+    ddb.send.mockRejectedValue(
+      Object.assign(new Error("The conditional request failed"), {
+        name: "ConditionalCheckFailedException",
+      }),
+    );
+    await expect(allocateSeq("ABC234")).rejects.toThrow(/conditional/i);
   });
 });

@@ -132,9 +132,12 @@ async function repairTugFinish(gameId: string, playerId: string, questionCount: 
               Update: {
                 TableName: TABLE_NAME,
                 Key: { PK: pk(gameId), SK: SK_META },
-                UpdateExpression: "ADD playersFinished :one, #seq :one",
+                // No #seq bump: the repair publishes nothing, and an unpublished
+                // bump would surface as a seq gap (spurious snapshot refetch).
+                // finishGame() allocates the GAME_OVER sequence when it fires.
+                UpdateExpression: "ADD playersFinished :one",
                 ConditionExpression: "#st = :active AND #ttl > :ttl",
-                ExpressionAttributeNames: { "#st": "status", "#seq": "seq", "#ttl": "ttl" },
+                ExpressionAttributeNames: { "#st": "status", "#ttl": "ttl" },
                 ExpressionAttributeValues: {
                   ":one": 1,
                   ":active": "ACTIVE",
@@ -274,9 +277,10 @@ async function submitQuiz(
             Update: {
               TableName: TABLE_NAME,
               Key: { PK: pk(gameId), SK: SK_META },
-              UpdateExpression: "ADD answeredThisQuestion :one, #seq :one",
+              // No #seq bump: allocateSeq() is the SOLE allocator for the publish.
+              UpdateExpression: "ADD answeredThisQuestion :one",
               ConditionExpression: "currentQuestionIndex = :idx AND #st = :active AND #ttl > :ttl",
-              ExpressionAttributeNames: { "#seq": "seq", "#st": "status", "#ttl": "ttl" },
+              ExpressionAttributeNames: { "#st": "status", "#ttl": "ttl" },
               ExpressionAttributeValues: {
                 ":one": 1,
                 ":idx": game.currentQuestionIndex,
@@ -340,7 +344,8 @@ async function submitQuiz(
     );
   }
 
-  return ok({ accepted: true, correct, points, yourTotal: player.score + points, seq });
+  // Respond with the published seq so response and broadcast agree.
+  return ok({ accepted: true, correct, points, yourTotal: player.score + points, seq: publishSeq });
 }
 
 async function submitTug(
@@ -423,9 +428,10 @@ async function submitTug(
             Update: {
               TableName: TABLE_NAME,
               Key: { PK: pk(gameId), SK: SK_META },
-              UpdateExpression: `ADD ${scoreAttr} :p, ${timeAttr} :e, #seq :one`,
+              // No #seq bump: allocateSeq() is the SOLE allocator for the publish.
+              UpdateExpression: `ADD ${scoreAttr} :p, ${timeAttr} :e`,
               ConditionExpression: "#st = :active AND #ttl > :ttl",
-              ExpressionAttributeNames: { "#st": "status", "#seq": "seq", "#ttl": "ttl" },
+              ExpressionAttributeNames: { "#st": "status", "#ttl": "ttl" },
               ExpressionAttributeValues: {
                 ":p": points,
                 ":e": elapsedMs,
@@ -502,11 +508,14 @@ async function submitTug(
     await finishGame(gameId).catch((e) => console.error("auto finish failed", e));
   }
 
+  // Respond with the published seq so response and broadcast agree. finishGame()
+  // allocates its own GAME_OVER sequence when the room closes; clients converge
+  // on it via the snapshot/event protocol.
   return ok({
     accepted: true,
     correct,
     points,
     yourTotal: player.score + points,
-    seq: finalMeta?.seq ?? seq,
+    seq: publishSeq,
   });
 }

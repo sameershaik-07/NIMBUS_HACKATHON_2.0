@@ -113,9 +113,10 @@ async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
         `HTTP ${res.status}`;
       throw new ApiError(message, res.status);
     }
-    // Inbound boundary check: never hand a non-object (or a snapshot/event
-    // payload missing its seq) to a renderer. A malformed frame surfaces as a
-    // generic error, never a crash in QuestionCard or the boards.
+    // Inbound boundary check: never hand a non-object to a renderer. A malformed
+    // frame surfaces as a generic error, never a crash in QuestionCard or the
+    // boards. (Wire events are discriminant-checked in lib/events.ts; REST peers
+    // are first-party, so this stays a shape guard rather than full zod parsing.)
     if (typeof body !== "object" || body === null) {
       throw new ApiError("The arena sent an unreadable reply. Try again.", 0);
     }

@@ -94,4 +94,10 @@
 
 ### Task 9: PR
 
-- [ ] Push `fix/integration-audit-green`, open a PR with description + evidence (gate output), leave review/merge to the owner (branch protection requires `verify` + peer review).
+- [x] Pushed `fix/integration-audit-green`, opened PR #104 with description + evidence, independent reviewer seat run (verdict: With fixes — 1 Important + 5 minors, all addressed: single `allocateSeq` + unified response `seq`, `RoomInfoLogGroup` + adoption step, `api.test.ts`, decoupled lock-public retry, `seq.test.ts` correction). Leave merge to the owner after live deploy verification (branch protection requires `verify`).
+
+## Pre-merge checklist for the owner (deploy verification)
+
+1. Delete the Lambda-created room-info log group: `aws logs delete-log-group --log-group-name "/nimbus/nimbus-arena-dev/lambda/room-info" --region ap-south-1` — then merge immediately so the auto-deploy creates it CFN-managed (SRS §13 step 7; safe rollback on "already exists").
+2. After deploy: live smoke (quiz + tug) incl. same-device rejoin asserting `resumed:true`; confirm realtime frames flow on a real socket; confirm the alarm SNS topic has a confirmed subscription.
+3. Optional: set `vars.NOTIFICATION_EMAIL` so alarms + budget notify a real inbox.

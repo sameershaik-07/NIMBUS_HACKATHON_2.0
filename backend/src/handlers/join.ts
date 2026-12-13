@@ -170,18 +170,20 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
               Update: {
                 TableName: TABLE_NAME,
                 Key: { PK: pk(gameId), SK: SK_META },
+                // No #seq bump here: allocateSeq() below is the SOLE allocator, so
+                // concurrent joins can never share a published sequence number.
                 UpdateExpression: countAttr
-                  ? "ADD playerCount :one, #seq :one SET #count = if_not_exists(#count, :zero) + :one"
-                  : "ADD playerCount :one, #seq :one",
+                  ? "ADD playerCount :one SET #count = if_not_exists(#count, :zero) + :one"
+                  : "ADD playerCount :one",
                 ...(countAttr
                   ? {
                       // if_not_exists is illegal in ConditionExpression — spell out the null case.
                       ConditionExpression: `#st = :lobby AND #ttl > :ttl AND (attribute_not_exists(#count) OR #count < :max)`,
-                      ExpressionAttributeNames: { "#seq": "seq", "#count": countAttr, "#st": "status", "#ttl": "ttl" },
+                      ExpressionAttributeNames: { "#count": countAttr, "#st": "status", "#ttl": "ttl" },
                     }
                   : {
                       ConditionExpression: "#st = :lobby AND #ttl > :ttl",
-                      ExpressionAttributeNames: { "#seq": "seq", "#st": "status", "#ttl": "ttl" },
+                      ExpressionAttributeNames: { "#st": "status", "#ttl": "ttl" },
                     }),
                 ExpressionAttributeValues: countAttr
                   ? { ":one": 1, ":zero": 0, ":max": MAX_TEAM_SIZE, ":lobby": "LOBBY", ":ttl": Math.floor(now / 1000) }

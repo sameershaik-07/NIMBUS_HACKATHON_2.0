@@ -308,6 +308,12 @@ deny; use it for deploy. Account IDs stay redacted in this repo by policy.
    confirmed subscription, start the fallback screen-recording.
 6. Rollback: re-run the deploy workflows from the last green `main` SHA (or `git checkout <sha> && sam deploy`);
    rooms are ephemeral (TTL 24 h) so no data migration.
+7. One-time log adoption: `/nimbus/<stack>/lambda/room-info` was created by Lambda (infinite retention)
+   before it was added to the template. Delete it immediately before the deploy that introduces
+   `RoomInfoLogGroup`, or that deploy's changeset fails on "already exists" (the stack rolls back safely;
+   delete + redeploy recovers):
+   `aws logs delete-log-group --log-group-name "/nimbus/nimbus-arena-dev/lambda/room-info" --region ap-south-1`.
+   Retention is 7 days either way (verified live).
 
 ### Admin Cognito session behavior
 
