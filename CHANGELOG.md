@@ -5,6 +5,18 @@ All notable changes to NIMBUS Arena are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Single-session seat pin: the client mints a stable per-phone `deviceId`
+  (`nimbus.device.v1`), sends it on `/join`, and repeats it as `x-device-id`
+  on `/state` and `/submit`. Rejoining from the same phone resumes the seat
+  (`resumed:true`, secret rotated, no extra headcount); a nickname already
+  taken returns 409; a seat opened from another phone is rejected with a
+  rejoin prompt. CORS allows `x-device-id`.
+- Player "room isn't answering" card is now recoverable: in-place **Try
+  again** retry plus a connection hint; host QR/copy-link prefers the
+  server-issued `joinUrl` so localhost dev origins never reach player phones.
+
 ### Changed
 
 - Admin Tug of War arena now uses the supplied stadium illustration as the full
