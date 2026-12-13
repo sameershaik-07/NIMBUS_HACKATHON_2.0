@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AdminEvent, PlayEvent } from "../../../shared/types";
 import { subscribe, type ChannelEvent, type LiveStatus } from "./events";
-import { isMockMode } from "./useAdminSnapshot";
 import { isRealtimeConfigured } from "./config";
-import { mockSubscribe } from "./mock";
 
 interface Opts {
   channel: "play" | "admin";
@@ -38,7 +36,6 @@ export function useRealtime({
   pollMs = 2500,
 }: Opts): RealtimeState {
   const [status, setStatus] = useState<LiveStatus>(() => {
-    if (isMockMode()) return "live";
     if (!isRealtimeConfigured()) return "offline";
     return "connecting";
   });
@@ -52,11 +49,6 @@ export function useRealtime({
 
   useEffect(() => {
     void cb.current.onSnapshot?.();
-    if (isMockMode()) {
-      setStatus("live");
-      return mockSubscribe(channel, gameId, 0, (_seq, e) => cb.current.onEvent(e));
-    }
-
     const unsub = subscribe({
       channel,
       gameId,
@@ -77,11 +69,9 @@ export function useRealtime({
   }, [channel, gameId, jwt]);
 
   // Polling keeps the game playable on a missing/expired subscribe key and
-  // covers networks where WebSockets are blocked. In the offline demo it is a
-  // safety net for a BroadcastChannel message that arrived before this tab
-  // subscribed.
+  // covers networks where WebSockets are blocked.
   useEffect(() => {
-    if (status === "live" && !isMockMode()) return;
+    if (status === "live") return;
     const timer = setInterval(() => void cb.current.onSnapshot?.(), pollMs);
     return () => clearInterval(timer);
   }, [status, pollMs]);

@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AdminSnapshot } from "../../../shared/types";
 import { api, loadAdminJwt } from "./api";
-import { mockApi, isMockMode } from "./mock";
-
-export { isMockMode };
 
 /** Admin snapshot with 2s polling fallback (covers missed admin events). */
 export function useAdminSnapshot(code: string): {
@@ -16,7 +13,7 @@ export function useAdminSnapshot(code: string): {
 
   const refresh = useCallback(async () => {
     try {
-      const s = isMockMode() ? mockApi.adminSnapshot(code) : await api.adminSnapshot(code, loadAdminJwt() ?? "");
+      const s = await api.adminSnapshot(code, loadAdminJwt() ?? "");
       setSnap(s);
       setErr("");
     } catch (e) {
