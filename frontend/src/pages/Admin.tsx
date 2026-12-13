@@ -419,8 +419,16 @@ export function Admin() {
               need an account — the room code is their ticket.
             </p>
             <div className="admin-login-scene" aria-hidden="true">
-              <Character team="A" pose="idle" className="admin-login-character is-a" />
-              <Character team="B" pose="idle" className="admin-login-character is-b" />
+              <img
+                src="/admin-tug-duel.png"
+                alt=""
+                className="admin-login-duel"
+                width={1600}
+                height={800}
+                loading="eager"
+                decoding="async"
+                draggable={false}
+              />
             </div>
             <ul className="admin-login-facts">
               <li>AppSync broadcasts every score to the room.</li>

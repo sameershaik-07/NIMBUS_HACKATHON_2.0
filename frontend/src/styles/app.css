@@ -2181,26 +2181,24 @@
 }
 
 .admin-login-scene {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  gap: 4%;
-  min-height: 210px;
+  display: block;
+  max-width: 100%;
   margin: 26px 0 18px;
+  overflow: hidden;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-lg);
+  background:
+    radial-gradient(circle at 50% 62%, var(--gold-wash) 0 34%, transparent 35%),
+    radial-gradient(circle at 1px 1px, rgb(37 28 66 / 7%) 1px, transparent 1.1px) 0 0 / 22px 22px,
+    var(--paper-raised);
+  box-shadow: var(--hard-shadow);
 }
 
-.admin-login-character {
-  width: min(32%, 170px);
-  object-fit: contain;
-  filter: drop-shadow(0 12px 14px rgb(37 28 66 / 15%));
-}
-
-.admin-login-character.is-a {
-  transform: rotate(-4deg);
-}
-
-.admin-login-character.is-b {
-  transform: rotate(4deg);
+.admin-login-duel {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
 }
 
 .admin-login-facts {
@@ -4420,8 +4418,8 @@
   .admin-login-scene {
     grid-column: 2;
     grid-row: 1 / span 4;
-    min-height: 180px;
     margin: 0;
+    align-self: center;
   }
 
   .admin-grid {
@@ -4678,8 +4676,6 @@
   }
 
   .admin-login-scene {
-    justify-content: center;
-    min-height: 170px;
     margin: 18px 0;
   }
 
