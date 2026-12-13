@@ -55,6 +55,7 @@ export function LobbyPanel({
         </div>
         <div className="lobby-qr">
           <QRCodeSVG
+            className="lobby-qr-code"
             value={joinUrl}
             size={188}
             bgColor="transparent"
