@@ -4764,7 +4764,7 @@
     margin-top: -8px;
   }
 
-  .lobby-qr svg {
+  .lobby-qr-code {
     width: 128px;
     height: 128px;
   }
@@ -4987,10 +4987,6 @@
   .arena-meta {
     gap: 8px;
     font-size: 11px;
-  }
-
-  .lobby-qr {
-    display: none;
   }
 
   .lobby-code {

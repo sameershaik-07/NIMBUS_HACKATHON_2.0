@@ -37,6 +37,9 @@ jobs:
           # (Previously secrets.AWS_REGION, which was never set — the run failed with
           # "Input required and not supplied: aws-region".)
           aws-region: ap-south-1
+      - name: Install shared dependencies
+        working-directory: shared
+        run: npm ci
       - run: npm ci
       - run: npm run build
         env:
@@ -47,10 +50,17 @@ jobs:
           VITE_COGNITO_REGION: ap-south-1
           VITE_COGNITO_USER_POOL_ID: ${{ secrets.VITE_COGNITO_USER_POOL_ID }}
           VITE_COGNITO_CLIENT_ID: ${{ secrets.VITE_COGNITO_CLIENT_ID }}
-      - run: |
-          SITE_BUCKET=$(aws cloudformation describe-stacks --stack-name nimbus-arena-dev \
+      - name: Sync site and invalidate cache
+        run: |
+          set -euo pipefail
+          STACK=nimbus-arena-dev
+          SITE_BUCKET=$(aws cloudformation describe-stacks --stack-name "$STACK" \
             --query 'Stacks[0].Outputs[?OutputKey==`SiteBucket`].OutputValue' --output text)
-          DIST_ID=$(aws cloudformation describe-stacks --stack-name nimbus-arena-dev \
-            --query 'Stacks[0].Outputs[?OutputKey==`SiteCDN`].OutputValue' --output text)
+          DIST_ID=$(aws cloudformation describe-stacks --stack-name "$STACK" \
+            --query 'Stacks[0].Outputs[?OutputKey==`SiteDistributionId`].OutputValue' --output text)
+          if [ -z "$SITE_BUCKET" ] || [ -z "$DIST_ID" ]; then
+            echo "::error::Missing SiteBucket or SiteDistributionId output on $STACK"
+            exit 1
+          fi
           aws s3 sync dist/ "s3://$SITE_BUCKET/" --delete
           aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths '/*'
