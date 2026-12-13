@@ -32,21 +32,27 @@ elif re.search(r"correctOption|\banswer\b|\banswerKey\b|\bsecret\b", m.group(1),
 else:
     print("[ok] PublicQuestion has no answer field")
 
-# 1b. Pre-lock play events must not carry correctOption
-play = re.search(r"export type PlayEvent =(.*?);", shared, re.S)
-if not play:
-    fail("PlayEvent union not found")
-else:
-    body = play.group(1)
-    # Split variants; allow QUESTION_LOCKED to carry correctOption (post-lock reveal)
-    variants = re.findall(r"\{\s*type:\s*\"([A-Z_]+)\"(.*?)\}", body, re.S)
-    for vtype, vbody in variants:
-        if vtype == "QUESTION_LOCKED":
-            continue
-        if re.search(r"correctOption|correct_answer|answerKey", vbody):
-            fail(f"PlayEvent {vtype} carries an answer field pre-lock")
-        else:
-            print(f"[ok] PlayEvent {vtype} carries no answer field")
+# 1b. Pre-lock play events must not carry correctOption.
+# NOTE: the union body cannot be captured with `=(.*?);` — the first `;` sits
+# inside GAME_STARTED's fields. Split the section on top-level `|` instead and
+# assert every expected variant was actually inspected.
+play_section_1b = shared.split("export type PlayEvent")[1].split("export type AdminEvent")[0]
+EXPECTED_PLAY = {"GAME_STARTED", "QUESTION_PUSHED", "QUESTION_LOCKED", "GAME_OVER", "ROPE_UPDATE"}
+seen: set[str] = set()
+for variant in re.split(r"\n\s*\|", play_section_1b):
+    m = re.search(r'type:\s*"([A-Z_]+)"', variant)
+    if not m:
+        continue
+    vtype = m.group(1)
+    seen.add(vtype)
+    if vtype == "QUESTION_LOCKED":
+        continue  # post-lock reveal may carry the key
+    if re.search(r"correctOption|correct_answer|answerKey", variant):
+        fail(f"PlayEvent {vtype} carries an answer field pre-lock")
+    else:
+        print(f"[ok] PlayEvent {vtype} carries no answer field")
+if seen != EXPECTED_PLAY:
+    fail(f"PlayEvent variants inspected {sorted(seen)} != expected {sorted(EXPECTED_PLAY)}")
 
 # 1c. Play GAME_OVER must not carry team scores (admin-only). A final rope
 # offset is safe because ROPE_UPDATE already broadcasts the same derived value.
@@ -66,6 +72,18 @@ elif any(re.search(r"correctOption|correct_answer|answerKey", b) for b in rope_b
     fail("PlayEvent ROPE_UPDATE carries an answer field")
 else:
     print("[ok] PlayEvent ROPE_UPDATE carries scores only, no answers")
+# 1d. No play-channel publish may carry the key except QUESTION_LOCKED.
+# The file allowlist above cannot see a `correctOption` smuggled into a
+# publishPlay argument, so inspect the published object directly.
+for path in sorted((ROOT / "backend" / "src").rglob("*.ts")):
+    if path.name.endswith(".test.ts"):
+        continue  # fixtures may carry answer keys to assert they never leave
+    text = path.read_text()
+    for m in re.finditer(r"publishPlay\s*\(\s*\w+\s*,\s*\w+\s*,(.*?)\}\s*\)", text, re.S):
+        event_literal = m.group(1)
+        if "correctOption" in event_literal and "QUESTION_LOCKED" not in event_literal:
+            fail(f"{path.relative_to(ROOT)} publishes correctOption to the play channel outside QUESTION_LOCKED")
+
 for path in sorted((ROOT / "backend" / "src").rglob("*.ts")):
     if path.name.endswith(".test.ts"):
         continue  # fixtures may carry answer keys to assert they never leave

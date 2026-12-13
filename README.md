@@ -102,9 +102,11 @@ Flow -->|"schedule per-question lock"| Sched
 Sched -->|"deadline fires"| Flow
 ```
 
-Every broadcast carries a monotonic `seq` (from `ADD seq :1 … RETURN_UPDATED_NEW`); clients
-apply `GET /state` first and drop events with `seq ≤ snapshot.seq`. All timestamps are
-server-side (`requestContext.timeEpoch`), never client clocks.
+Every broadcast carries a monotonic `seq` (atomically allocated: `ALL_NEW` on the
+state-changing write, or one atomic `ADD #seq :one` per join/submit shared by that change's
+play + admin publishes); clients apply `GET /state` first, drop events with `seq ≤ snapshot.seq`,
+and re-`GET /state` on a `seq` gap. All timestamps are server-side (`requestContext.timeEpoch`),
+never client clocks.
 
 ---
 
@@ -132,7 +134,7 @@ sequenceDiagram
     else Nickname already taken (case-insensitive)
         Join-->>UI: 409 {error: name taken}
     else Fresh seat (team cap enforced atomically)
-        Join->>DDB: TransactWrite Put P# + Update META counts
+        Join->>DDB: TransactWrite Put P# + Update META counts + Put N# nickname reservation
         Join-->>UI: 201 {playerToken, snapshot}
     end
     UI->>UI: Save token (nimbus.{code}.token), go /play/{code}
@@ -182,11 +184,11 @@ sequenceDiagram
 1. **Single Page Application**: Vite 6 + React 18 SPA served from S3 via CloudFront; player routes (`/join`, `/play`) need no account, host routes (`/admin`) need Cognito sign-in.
 2. **Identity boundary**: Cognito User Pool holds admins only. Players are identified by a per-game secret token + a stable per-phone device id — no player accounts, no personal data.
 3. **API ingress**: API Gateway HTTP API with a CORS allow-list (CloudFront origin + localhost dev) and a Cognito JWT authorizer on admin routes; player routes are public at the edge and authorized in code.
-4. **Serverless engine**: ten Node 22 Lambdas (one file per route, shared `lib/`); `finishGame()` in one place is the only finisher; publish failures never fail the HTTP response — clients converge via `GET /state` + `seq`.
-5. **Broadcast-only realtime**: AppSync Events with IAM-only publish; `/play/*` subscribes via API key or Cognito, `/admin/*` via Cognito only. Snapshot-first protocol with 2 s polling fallback when the socket is unavailable.
+4. **Serverless engine**: eleven Node 22 Lambdas (one file per route, shared `lib/`); `finishGame()` in one place is the only finisher; publish calls are bounded by `AbortSignal` timeouts and publish failures never fail the HTTP response — clients converge via `GET /state` + `seq`.
+5. **Broadcast-only realtime**: AppSync Events with IAM-only publish; `/play/*` subscribes via API key or Cognito, `/admin/*` via Cognito only. Snapshot-first protocol (snapshot awaits before subscribing) with polling fallback when the socket is unavailable, plus a slow poll while live to repair a dropped frame.
 6. **Speed scoring**: arrival time from `requestContext.timeEpoch`; base 500 + up to 500 by remaining time, 500 ms grace; tug rope `(B−A)×4/pointsPerQuestion`, clamped ±100.
 7. **Timers**: EventBridge Scheduler arms one self-deleting lock per quiz question (60 s precision — a fallback, not a sub-second timer); the client `/lock-public` countdown call covers the gap; submissions queue idempotent scheduler work asynchronously.
-8. **Storage**: one DynamoDB table (`GAME#` PK; `META` / `Q#` / `P#` / `A#` SKs), 24 h TTL on game rows, on-demand billing.
+8. **Storage**: one DynamoDB table (`GAME#` PK; `META` / `Q#` / `P#` / `A#` / `N#` SKs, no GSIs, no scans), 24 h TTL on game rows, on-demand billing.
 
 ---
 
@@ -329,7 +331,7 @@ GSIs without an SRS amendment.
 ## 🧱 SAM-Managed Table & TTL
 
 The table is owned by `backend/template.yaml` — there are no manual migrations. Game rows
-(`META`, `Q#`, `P#`, `A#`) carry a 24 h `ttl`, so rooms fully expire a day after creation;
+(`META`, `Q#`, `P#`, `A#`, `N#` nickname reservations) carry a 24 h `ttl`, so rooms fully expire a day after creation;
 handlers additionally treat expired rows as missing before TTL deletion runs. Changing
 capacity mode, keys, or TTL goes through the template + `sam deploy`, never the console.
 
@@ -339,15 +341,17 @@ capacity mode, keys, or TTL goes through the template + `sam deploy`, never the 
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `pr-check.yml` | PR + `main` push | Conventional title check, backend typecheck + vitest, `verify_logic.py` + `verify_no_leak.py`, `sam validate --lint` |
-| `deploy-backend.yml` | `main` push on `backend/**`, `shared/**` + manual | `tsc` build → `sam build` → `sam deploy` (stack `nimbus-arena-dev`) |
-| `deploy-frontend.yml` | `main` push on `frontend/**` + manual | Vite build → S3 sync → CloudFront invalidation |
+| `pr-check.yml` | PR + `main` push | Conventional title check, backend + frontend typecheck + vitest, `verify_logic.py` + `verify_no_leak.py` + `verify_harness_contract.py`, `sam validate --lint` |
+| `deploy-backend.yml` | `main` push on `backend/**`, `shared/**` + manual (`main` only, serialized) | `tsc` build → `sam build` → `sam deploy` (stack `nimbus-arena-dev`); passes `NotificationEmail` from `vars.NOTIFICATION_EMAIL` when set |
+| `deploy-frontend.yml` | `main` push on `frontend/**`, `shared/**` + manual (`main` only, serialized) | `VITE_*` endpoints from stack outputs → Vite build → S3 sync → CloudFront invalidation |
 
 Required secrets on the `production` environment: `AWS_ACCESS_KEY_ID`,
-`AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `SAM_ARTIFACT_BUCKET`, plus the `VITE_*` build
-values (`VITE_HTTP_API`, `VITE_EVENT_HTTP`, `VITE_EVENT_REALTIME`, `VITE_EVENT_API_KEY`,
-`VITE_COGNITO_*`) and the `FRONTEND_BASE_URL` variable (falls back to the live CloudFront
-URL). `pr-check` needs no secrets beyond `GITHUB_TOKEN`.
+`AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `SAM_ARTIFACT_BUCKET`, plus `VITE_EVENT_API_KEY`
+(the only endpoint value that stays a secret). `VITE_HTTP_API`, `VITE_EVENT_HTTP`,
+`VITE_EVENT_REALTIME`, `VITE_COGNITO_*` are read from stack outputs at deploy time.
+Optional vars: `FRONTEND_BASE_URL` (falls back to the live CloudFront URL),
+`NOTIFICATION_EMAIL` (owner inbox for alarms + budget; placeholder default delivers nowhere).
+`pr-check` needs no secrets beyond `GITHUB_TOKEN`.
 
 ---
 
@@ -355,9 +359,9 @@ URL). `pr-check` needs no secrets beyond `GITHUB_TOKEN`.
 
 1. **Seat pin**: `deviceId` required on join, enforced on `/state` + `/submit`; legacy rows without one keep working.
 2. **Admin boundary**: Cognito User Pool holds admins only; owner-only routes check `game.adminSub === sub`; lock repeats its readiness condition inside DynamoDB.
-3. **Answer-key containment**: `correctOption` lives only in `Q#` rows and post-lock payloads; the `verify_no_leak.py` CI gate serializes every outbound shape.
+3. **Answer-key containment**: `correctOption` lives only in `Q#` rows and post-lock payloads; the `verify_no_leak.py` CI gate inspects every `PlayEvent` variant and every `publishPlay` call site (plus an `iam.test.ts` gate pins each handler's DynamoDB actions to its template policy).
 4. **CORS allow-list**: CloudFront origin + localhost dev, `authorization/content-type/x-device-id` headers only.
-5. **Least-privilege IAM**: per-function policies (`TransactWriteItems` only where needed, AppSync publish only on join/submit paths); `iam:PassRole` scoped to scheduler creation.
+5. **Least-privilege IAM**: per-function policies pinned by `iam.test.ts` (`TransactWriteItems` only where needed, AppSync `EventPublish` only on broadcasting paths); `iam:PassRole` scoped to scheduler creation; submit's invoke grant scoped to `SchedulerLockFn`.
 6. **No client trust**: scoring clocks use `requestContext.timeEpoch`; nicknames/banks validated with shared zod schemas on both ends.
 
 ---
@@ -407,21 +411,23 @@ Prerequisites: **Node 22**, **Python 3.12**, AWS CLI (for deploys), `sam` CLI (v
 cd shared && npm ci
 cd ../backend && npm ci && npm run build
 npm run typecheck
-npm test
+npm test                                  # 79 tests incl. iam.test.ts gate
 python3 ../scripts/verify_logic.py
 python3 ../scripts/verify_no_leak.py
+python3 ../scripts/verify_harness_contract.py
 
 # 2. Frontend: point at the stack, run the dev server (proxies /api to it)
 cd ../frontend
-cp .env.example .env   # fill values from `sam deploy` outputs
-npm i && npm run dev   # http://127.0.0.1:5173
+cp .env.example .env   # fill values from `sam deploy` outputs (or run scripts/provision_aws.py)
+npm ci && npm run dev   # http://127.0.0.1:5173
+npm run typecheck && npm test && npm run build
 ```
 
 | Script | Where | Purpose |
 |---|---|---|
 | `npm run dev` | `frontend` | Vite dev server with HMR + `/api` proxy |
 | `npm run typecheck` | any package | `tsc --noEmit`, zero-`any` policy |
-| `npm test` | `backend` | vitest unit suite |
+| `npm test` | `backend`, `frontend` | vitest unit suites |
 | `sam build && sam deploy` | `backend` | Package `dist/` and deploy the stack |
 | `python3 scripts/load_test.py --url $HTTP_API --room $CODE` | repo root | Needs a deployed stack |
 
@@ -445,6 +451,7 @@ Host sign-in needs a real Cognito admin (CLI-provisioned); there is no offline o
 |---|---|---|---|
 | POST | `/games` | Cognito JWT | Create room |
 | POST | `/join` | public + `deviceId` | Join room, get player token (409 when full/started/taken) |
+| GET | `/rooms/{id}` | public (capability by code) | Pre-join room card (counts, cap, `joinable`) |
 | GET | `/state?gameId=` | player token + `x-device-id` | Authoritative snapshot with `seq` |
 | GET | `/games/{id}` | Cognito JWT | Admin snapshot (answer key) |
 | POST | `/games/{id}/start` | Cognito JWT | Start game + schedule lock |
@@ -460,15 +467,15 @@ Shapes and examples: [API Contracts](#-api-contracts--json-examples).
 
 ```text
 shared/types.ts          contract: events, REST, schemas, scoring math
-backend/template.yaml    SAM: table, Event API, HTTP API, 10 Lambdas, Cognito, S3+CF, budget
+backend/template.yaml    SAM: table, Event API, HTTP API, 11 Lambdas, Cognito, S3+CF, budget
 backend/samconfig.toml   deploy defaults (stack nimbus-arena-dev, ap-south-1)
-backend/src/handlers/    createGame join getState adminGet start next lock finish submit schedulerLock
-backend/src/lib/         dynamo responses identity store events scheduler finishGame
+backend/src/handlers/    createGame join roomInfo getState adminGet start next lock finish submit schedulerLock
+backend/src/lib/         dynamo responses identity store events seq scheduler earlyLock tugProgress finishGame
 backend/game_math.py     Python mirror of scoring math
 frontend/src/            React 18 SPA: player join/play + host console (verified live)
 docs/PRD.md docs/SRS.md  product + engineering specs
 Status.md                living tracker
-scripts/                 verify_logic.py verify_no_leak.py load_test.py
+scripts/                 verify_logic.py verify_no_leak.py verify_harness_contract.py verify_rope_finish.py smoke_test.py load_test.py provision_aws.py
 .github/workflows/       pr-check.yml + deploy-backend.yml + deploy-frontend.yml
 ```
 

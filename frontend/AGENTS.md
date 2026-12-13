@@ -1,6 +1,6 @@
 # Frontend — Agent Instructions
 
-Scope: `frontend/` (React 18 + Vite + Tailwind SPA). Root rules in `AGENTS.md` still apply.
+Scope: `frontend/` (React 18 + Vite SPA, hand-written CSS tokens). Root rules in `AGENTS.md` still apply.
 
 ## 1. Screens & state machines
 
@@ -25,7 +25,7 @@ never referenced by `pages/Play*`.
 
 ## 3. Mobile & UI rules
 
-- Mobile-first Tailwind; 360 px wide with no horizontal overflow; option buttons ≥48 px; one-handed play.
+- Mobile-first hand-written CSS; 360 px wide with no horizontal overflow; option buttons ≥48 px; one-handed play.
 - Optimistic UI allowed for taps, but the server `SubmitResponse` is authoritative (render `correct/points/yourTotal` from it).
 - Double-tap safe by construction (server idempotency) — still disable the button after the first tap per question.
 - Admin projector layout targets 1280 px+; QR large enough to scan from 3 m; show join URL as fallback text.
@@ -40,7 +40,7 @@ never referenced by `pages/Play*`.
 
 - `VITE_HTTP_API`, `VITE_EVENT_HTTP`, `VITE_EVENT_REALTIME`, `VITE_EVENT_API_KEY`, `VITE_COGNITO_*` come from SAM outputs (see `.env.example`).
 - Local dev runs against the deployed stack: copy `.env.example` to `.env`, fill the values from `sam deploy` outputs, then `npm run dev` (the dev server proxies `/api` to `VITE_HTTP_API`). Host sign-in needs a real Cognito admin account; there is no offline or demo mode.
-- CSV/JSON uploader parses + validates client-side with the shared `zod` schemas and shows field-level errors before upload.
+- CSV/JSON uploader parses + validates client-side with the shared `zod` schemas; files with any invalid row are rejected whole (no partial bank) and show field-level errors before upload.
 
 ## 6. Before every PR
 
