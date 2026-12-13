@@ -124,6 +124,18 @@ describe("join single-session", () => {
     expect(fake.players).toHaveLength(1);
   });
 
+  it("falls through to a fresh join when the seat vanished mid-resume", async () => {
+    const firstRes = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(firstRes)).toBe(201);
+    ddb.send.mockRejectedValueOnce(
+      Object.assign(new Error("The conditional request failed"), { name: "ConditionalCheckFailedException" }),
+    );
+    const second = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(second)).toBe(201);
+    expect(bodyOf(second).resumed).toBeUndefined();
+    expect(fake.players).toHaveLength(2);
+  });
+
   it("admits 50 different nicknames from one shared NAT IP", async () => {
     for (let i = 0; i < 50; i++) {
       const res = await run(joinEvent({ deviceId: `device-${String(i).padStart(4,"0")}-x`, nickname: `P${i}`, ip: "203.0.113.7" }));

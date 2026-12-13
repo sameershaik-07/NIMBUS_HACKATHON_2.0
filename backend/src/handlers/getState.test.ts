@@ -7,7 +7,7 @@ const store = vi.hoisted(() => ({
   listPlayers: vi.fn(),
 }));
 
-const ddb = vi.hoisted(() => ({ send: vi.fn(() => Promise.resolve({})) }));
+const ddb = vi.hoisted(() => ({ send: vi.fn(async (..._args: unknown[]) => ({})) }));
 
 vi.mock("../lib/dynamo.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/dynamo.js")>();
@@ -163,5 +163,30 @@ describe("getState player snapshot", () => {
     const res = await run(evt);
     expect((res as { statusCode: number }).statusCode).toBe(401);
     expect(JSON.stringify(bodyOf(res))).not.toContain("score");
+  });
+
+  it("grandfathers a legacy seat without device id end to end", async () => {
+    // Base mock resolves a seat with no deviceId and no device header is sent.
+    const res = await run(event());
+    expect((res as { statusCode: number }).statusCode).toBe(200);
+  });
+
+  it("omits the ip binding when the client IP is unavailable", async () => {
+    const seen: unknown[] = [];
+    ddb.send.mockImplementation(async (cmd: unknown) => {
+      seen.push(cmd);
+      return {};
+    });
+    // event() carries no requestContext, so getSourceIp() is undefined here.
+    await run(event());
+    const updates = seen.filter(
+      (cmd) => (cmd as { constructor?: { name?: string } })?.constructor?.name === "UpdateCommand",
+    );
+    expect(updates.length).toBeGreaterThan(0);
+    for (const update of updates) {
+      const values = (update as { input: { ExpressionAttributeValues: Record<string, unknown> } }).input
+        .ExpressionAttributeValues;
+      expect(":ip" in values).toBe(false);
+    }
   });
 });
