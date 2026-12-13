@@ -12,7 +12,7 @@ import { useRealtime } from "../lib/useRealtime";
 import { CountdownRing } from "../components/player/CountdownRing";
 import { QuestionCard } from "../components/player/QuestionCard";
 import { ScoreBug } from "../components/player/ScoreBug";
-import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, isQuizWinner, ownerLossSrc } from "../components/art/Characters";
+import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, isQuizWinner, ownerLossSrc, readStoredNickname } from "../components/art/Characters";
 import { awardOnceForRoom, type Sticker } from "../game/collection";
 
 interface Verdict {
@@ -257,8 +257,15 @@ export function Play() {
   const finale = snap.finale ?? (winnerEvent ? { winnerText: winnerEvent.text, winningTeam: winnerEvent.team } : undefined);
   const winningTeam = finale?.winningTeam;
   const ownTeamWon = winningTeam && snap.team !== "SOLO" ? winningTeam === snap.team : null;
-  const storedNickname = typeof window === "undefined" ? null : window.localStorage.getItem("nimbus.nickname");
-  const showQuizWin = storedNickname ? isQuizWinner(finale?.winnerText, storedNickname) : true;
+  const storedNickname = readStoredNickname();
+  // Missing/empty winnerText (stale snapshot race, "Game over" empty board) can never
+  // identify a loser — fall back to win art, same as a missing nickname.
+  const showQuizWin =
+    !finale?.winnerText || finale.winnerText === "Game over"
+      ? true
+      : storedNickname
+        ? isQuizWinner(finale.winnerText, storedNickname)
+        : true;
 
   const order = snap.order.length ? snap.order : (snap.bank ?? []).map((q) => q.qId);
   const cursorQid = order[cursor];

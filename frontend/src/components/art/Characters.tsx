@@ -45,15 +45,25 @@ export function avatarSrc(team: TeamSide): string {
 }
 
 /** Owner-supplied finale art — quiz winner + team loss PNGs (design 2026-12-13). */
+/* NOTE: the owner's upload names are swapped — the teamA file holds the blue (B) mascot. */
 export const OWNER_QUIZ_WIN_SRC = "/teamA_6_win_card.webp";
 
 export function ownerLossSrc(team: TeamSide): string {
   return team === "A" ? "/teamA_loss.png" : "/teamB_loss.png";
 }
 
-/** Quiz winnerText is `${name} Wins! (${score} pts)` — extract the name. */
+/** Quiz player winnerText is `${name} Wins! (${score} pts)` — extract the name (case-insensitive). */
 export function parseQuizWinnerName(winnerText: string): string {
-  return (winnerText.split(" Wins!")[0] ?? "").trim();
+  return (winnerText.split(/\s+wins!\s*/i)[0] ?? "").trim();
+}
+
+/** Read the stored join nickname without ever throwing (private-mode storage may block). */
+export function readStoredNickname(): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem("nimbus.nickname");
+  } catch {
+    return null;
+  }
 }
 
 /** Frontend-only personal-outcome check vs stored nickname; false when either side is empty. */
