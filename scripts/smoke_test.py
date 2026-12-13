@@ -10,6 +10,7 @@ Tug path:
 import argparse
 import json
 import sys
+import uuid
 import urllib.request
 import urllib.error
 
@@ -23,11 +24,13 @@ BANK_TUG = [
 ]
 
 
-def req(method, url, payload=None, token=None, admin_jwt=None):
+def req(method, url, payload=None, token=None, admin_jwt=None, device_id=None):
     headers = {"content-type": "application/json"}
     auth = admin_jwt or (f"Bearer {token}" if token else None)
     if auth:
         headers["authorization"] = auth if auth.startswith("Bearer ") else f"Bearer {auth}"
+    if device_id:
+        headers["x-device-id"] = device_id
     data = json.dumps(payload).encode() if payload is not None else None
     r = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
@@ -66,22 +69,28 @@ def main():
 
     # 2. join two players
     teams = ["A", "B"] if args.game_type == "TUG_OF_WAR" else [None, None]
+    devices = [f"smoke-device-{i:06d}-{uuid.uuid4().hex[:8]}" for i in range(2)]
     tokens = []
     for i, team in enumerate(teams):
-        payload = {"roomCode": room, "nickname": f"smoke{i}"}
+        payload = {"roomCode": room, "nickname": f"smoke{i}", "deviceId": devices[i]}
         if team:
             payload["team"] = team
         body, code = req("POST", f"{base}/join", payload)
         check(f"join player{i}", code in (200, 201) and "playerToken" in body, str(body)[:200])
         tokens.append(body["playerToken"])
     print("joined 2 players")
+    # Same phone rejoining must resume the seat, not mint a duplicate.
+    resume, code = req("POST", f"{base}/join",
+                       {"roomCode": room, "nickname": "smoke0-again", "deviceId": devices[0]})
+    check("same-device rejoin resumes", code == 200 and resume.get("resumed") is True, str(resume)[:200])
+    tokens[0] = resume["playerToken"]
 
     # 3. start
     body, code = req("POST", f"{base}/games/{room}/start", {}, admin_jwt=jwt)
     check("start", code == 200, str(body)[:200])
 
     # 4. state + submit one answer per player
-    body, code = req("GET", f"{base}/state?gameId={room}", token=tokens[0])
+    body, code = req("GET", f"{base}/state?gameId={room}", token=tokens[0], device_id=devices[0])
     check("state", code == 200 and "seq" in body, str(body)[:200])
     if args.game_type == "TUG_OF_WAR":
         bank_qs = body.get("bank") or []
@@ -93,12 +102,12 @@ def main():
         qid = aq["qId"]
     for i, t in enumerate(tokens):
         body, code = req("POST", f"{base}/games/{room}/submit",
-                         {"qId": qid, "option": "A"}, token=t)
+                         {"qId": qid, "option": "A"}, token=t, device_id=devices[i])
         check(f"submit player{i}", code == 200 and body.get("accepted"), str(body)[:200])
         if i == 0:
             # Duplicate while the question is still open (before all-answered lock).
             body, code = req("POST", f"{base}/games/{room}/submit",
-                             {"qId": qid, "option": "A"}, token=t)
+                             {"qId": qid, "option": "A"}, token=t, device_id=devices[i])
             check("double-submit duplicate:true",
                   code == 200 and body.get("duplicate") is True, str(body)[:200])
 
