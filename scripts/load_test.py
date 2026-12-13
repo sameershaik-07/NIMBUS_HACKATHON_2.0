@@ -18,11 +18,16 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 
-def post(url, payload, token=None):
+def post(url, payload, token=None, device_id=None):
+    headers = {"content-type": "application/json"}
+    if token:
+        headers["authorization"] = f"Bearer {token}"
+    if device_id:
+        headers["x-device-id"] = device_id
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
-        headers={"content-type": "application/json", **({"authorization": f"Bearer {token}"} if token else {})},
+        headers=headers,
         method="POST",
     )
     t0 = time.perf_counter()
@@ -35,10 +40,13 @@ def post(url, payload, token=None):
         return {"_error": str(error)}, (time.perf_counter() - t0) * 1000
 
 
-def get(url, token=None):
+def get(url, token=None, device_id=None):
+    headers = {"authorization": f"Bearer {token}"} if token else {}
+    if device_id:
+        headers["x-device-id"] = device_id
     req = urllib.request.Request(
         url,
-        headers={"authorization": f"Bearer {token}"} if token else {},
+        headers=headers,
         method="GET",
     )
     t0 = time.perf_counter()
@@ -64,11 +72,16 @@ def percentile(data, p):
     return float(ordered[lo] * (1 - frac) + ordered[hi] * frac)
 
 
-def join_to_count(base, room, target, team, tokens, workers):
-    if target < len(tokens):
-        print(f"ramp targets must increase; {target} is below {len(tokens)} joined")
+def device_id_for(index):
+    """Stable per simulated phone: retries resume the same seat, never a new one."""
+    return f"load-device-{index:06d}"
+
+
+def join_to_count(base, room, target, team, seats, workers):
+    if target < len(seats):
+        print(f"ramp targets must increase; {target} is below {len(seats)} joined")
         return False
-    pending = list(range(len(tokens), target))
+    pending = list(range(len(seats), target))
     failure_counts = Counter()
     for attempt in range(1, 4):
         if not pending:
@@ -79,7 +92,8 @@ def join_to_count(base, room, target, team, tokens, workers):
                 (index, executor.submit(
                     post,
                     f"{base}/join",
-                    {"roomCode": room, "nickname": f"bot{index}", "team": team},
+                    {"roomCode": room, "nickname": f"bot{index}", "team": team,
+                     "deviceId": device_id_for(index)},
                 ))
                 for index in pending
             ]
@@ -87,7 +101,7 @@ def join_to_count(base, room, target, team, tokens, workers):
             for index, future in futures:
                 body, _ = future.result()
                 if isinstance(body, dict) and "playerToken" in body:
-                    tokens.append(body["playerToken"])
+                    seats.append({"token": body["playerToken"], "deviceId": device_id_for(index)})
                 else:
                     pending.append(index)
                     if isinstance(body, dict) and body.get("_http"):
@@ -101,14 +115,14 @@ def join_to_count(base, room, target, team, tokens, workers):
         if pending and attempt < 3:
             print(f"attempt {attempt}: {len(pending)} joins failed, retrying ...")
             time.sleep(0.1 * attempt)
-    print(f"joined {len(tokens)}/{target}")
-    return len(tokens) == target
+    print(f"joined {len(seats)}/{target}")
+    return len(seats) == target
 
 
-def wait_for_question(base, room, token, timeout_sec):
+def wait_for_question(base, room, seat, timeout_sec):
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
-        state, _ = get(f"{base}/state?gameId={room}", token=token)
+        state, _ = get(f"{base}/state?gameId={room}", token=seat["token"], device_id=seat["deviceId"])
         if isinstance(state, dict) and state.get("status") == "ACTIVE":
             active = state.get("activeQuestion") or {}
             if active.get("qId"):
@@ -120,17 +134,18 @@ def wait_for_question(base, room, token, timeout_sec):
     return None
 
 
-def answer_burst(base, room, qid, tokens, option, workers):
-    print(f"answering {qid} with {len(tokens)} players ...")
+def answer_burst(base, room, qid, seats, option, workers):
+    print(f"answering {qid} with {len(seats)} players ...")
     latencies = []
     duplicates = 0
     accepted = 0
     errors = 0
     error_counts = Counter()
-    with ThreadPoolExecutor(max_workers=min(workers, len(tokens))) as executor:
+    with ThreadPoolExecutor(max_workers=min(workers, len(seats))) as executor:
         futures = [
-            executor.submit(post, f"{base}/games/{room}/submit", {"qId": qid, "option": option}, token=token)
-            for token in tokens
+            executor.submit(post, f"{base}/games/{room}/submit", {"qId": qid, "option": option},
+                             token=seat["token"], device_id=seat["deviceId"])
+            for seat in seats
         ]
         for future in futures:
             body, elapsed_ms = future.result()
@@ -149,11 +164,11 @@ def answer_burst(base, room, qid, tokens, option, workers):
                     error_counts["rejected answer"] += 1
     p50 = percentile(latencies, 50)
     p95 = percentile(latencies, 95)
-    print(f"answered: {accepted}/{len(tokens)} accepted, {duplicates} duplicate:true, {errors} rejected/errors")
+    print(f"answered: {accepted}/{len(seats)} accepted, {duplicates} duplicate:true, {errors} rejected/errors")
     if error_counts:
         print(f"submit failures: {dict(error_counts)}")
     print(f"submit->ack: p50={p50:.0f}ms p95={p95:.0f}ms (SLO: p95 < 250ms)")
-    return {"joined": len(tokens), "answered": accepted, "duplicates": duplicates,
+    return {"joined": len(seats), "answered": accepted, "duplicates": duplicates,
             "errors": errors, "p50": round(p50, 1), "p95": round(p95, 1)}
 
 
@@ -178,21 +193,21 @@ def main():
     if any(level < 1 for level in levels) or levels != sorted(set(levels)):
         parser.error("ramp values must be positive, unique, and increasing")
 
-    tokens = []
+    seats = []
     for target in levels:
-        if not join_to_count(base, args.room, target, args.team, tokens, args.workers):
-            sys.exit(f"Only {len(tokens)} players joined; stop and use a fresh lobby room")
+        if not join_to_count(base, args.room, target, args.team, seats, args.workers):
+            sys.exit(f"Only {len(seats)} players joined; stop and use a fresh lobby room")
 
-    print(f"All {len(tokens)} players joined. Start the Live Quiz in the admin screen now.")
-    question = wait_for_question(base, args.room, tokens[0], args.start_timeout)
+    print(f"All {len(seats)} players joined. Start the Live Quiz in the admin screen now.")
+    question = wait_for_question(base, args.room, seats[0], args.start_timeout)
     if not question:
         sys.exit("No active question observed before timeout; start the room and re-run with a fresh lobby")
 
-    result = answer_burst(base, args.room, question["qId"], tokens, args.option, args.workers)
+    result = answer_burst(base, args.room, question["qId"], seats, args.option, args.workers)
     print(f"\nLoad result: {result}")
     print("This measures join waves and one answer burst; it does not measure WebSocket delivery or a full 10-question game.")
     print("Paste measured p50/p95 into docs/SRS.md §10 after recording the room size and worker count.")
-    if result["errors"] or result["answered"] != len(tokens):
+    if result["errors"] or result["answered"] != len(seats):
         sys.exit("Load test failed: not every player received an accepted answer")
 
 

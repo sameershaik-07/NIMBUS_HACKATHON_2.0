@@ -10,7 +10,7 @@ interface Opts {
   /** Highest seq already applied from GET /state. Events at or below it are stale. */
   snapshotSeq?: number;
   onEvent: (e: PlayEvent | AdminEvent) => void;
-  onSnapshot?: () => void;
+  onSnapshot?: () => void | Promise<unknown>;
   /** Snapshot polling cadence when the socket is unavailable. */
   pollMs?: number;
 }
@@ -48,34 +48,47 @@ export function useRealtime({
   }, [snapshotSeq]);
 
   useEffect(() => {
-    // One immediate snapshot per room/channel identity. (A second call here
-    // used to triple-fire /state on mount alongside the page's own refresh,
-    // exhausting the browser connection pool on slow phones until every
-    // attempt hit the abort timeout.)
-    const unsub = subscribe({
-      channel,
-      gameId,
-      fromSeq: 0,
-      ...(jwt ? { jwt } : {}),
-      onEvent: (e: ChannelEvent) => {
-        if (e.seq <= minSeq.current) return;
-        minSeq.current = e.seq;
-        cb.current.onEvent(e.event);
-      },
-      onGap: () => void cb.current.onSnapshot?.(),
-      onStatus: setStatus,
-    });
-    void cb.current.onSnapshot?.();
-    return unsub;
+    // Snapshot first, then subscribe with the snapshot's seq. Subscribing
+    // first lets an event advance minSeq before the snapshot lands, and the
+    // snapshot then overwrites fresher event state.
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    void (async () => {
+      try {
+        await cb.current.onSnapshot?.();
+      } catch {
+        /* a failed snapshot must not block the socket */
+      }
+      if (cancelled) return;
+      unsub = subscribe({
+        channel,
+        gameId,
+        fromSeq: minSeq.current,
+        ...(jwt ? { jwt } : {}),
+        onEvent: (e: ChannelEvent) => {
+          if (e.seq <= minSeq.current) return;
+          minSeq.current = e.seq;
+          cb.current.onEvent(e.event);
+        },
+        onGap: () => void cb.current.onSnapshot?.(),
+        onStatus: setStatus,
+      });
+    })();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
     // gameId/channel/jwt identity only — callbacks flow via ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel, gameId, jwt]);
 
   // Polling keeps the game playable on a missing/expired subscribe key and
-  // covers networks where WebSockets are blocked.
+  // covers networks where WebSockets are blocked. A slow poll also runs while
+  // live: a dropped frame on an otherwise healthy socket must not strand a
+  // player for the whole 5-minute keep-alive window.
   useEffect(() => {
-    if (status === "live") return;
-    const timer = setInterval(() => void cb.current.onSnapshot?.(), pollMs);
+    const cadence = status === "live" ? Math.max(pollMs * 2, 5000) : pollMs;
+    const timer = setInterval(() => void cb.current.onSnapshot?.(), cadence);
     return () => clearInterval(timer);
   }, [status, pollMs]);
 
