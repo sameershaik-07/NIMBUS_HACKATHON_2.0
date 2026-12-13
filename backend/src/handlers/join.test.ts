@@ -37,6 +37,7 @@ vi.mock("../lib/dynamo.js", () => ({
   skPlayer: (playerId: string) => `P#${playerId}`,
   skQuestion: (qId: string) => `Q#${qId}`,
   skAnswer: (p: string, q: string) => `A#${p}#${q}`,
+  skName: (name: string) => `N#${name}`,
   ttl24h: () => 9_999_999_999,
 }));
 
@@ -51,9 +52,11 @@ vi.mock("../lib/store.js", async (importOriginal) => {
 
 vi.mock("../lib/events.js", () => events);
 
+import { listPlayers } from "../lib/store.js";
 import { handler } from "./join.js";
 
-function joinEvent(args: { deviceId: string; nickname: string; team?: "A" | "B"; ip?: string }) {
+function joinEvent(args: { deviceId: string; nickname: string; team?: "A" | "B"; ip?: string | null }) {
+  const ip = args.ip === null ? undefined : (args.ip ?? "203.0.113.7");
   return {
     body: JSON.stringify({
       roomCode: "ABC234",
@@ -64,8 +67,8 @@ function joinEvent(args: { deviceId: string; nickname: string; team?: "A" | "B";
     headers: {},
     requestContext: {
       timeEpoch: 1_000,
-      http: { sourceIp: args.ip ?? "203.0.113.7" },
-      identity: { sourceIp: args.ip ?? "203.0.113.7" },
+      http: { sourceIp: ip },
+      identity: { sourceIp: ip },
     },
   } as unknown as Parameters<typeof handler>[0];
 }
@@ -134,6 +137,52 @@ describe("join single-session", () => {
     expect(statusOf(second)).toBe(201);
     expect(bodyOf(second).resumed).toBeUndefined();
     expect(fake.players).toHaveLength(2);
+  });
+
+  it("fails loudly when the device lookup is denied instead of minting a duplicate seat", async () => {
+    vi.mocked(listPlayers).mockRejectedValueOnce(new Error("AccessDeniedException"));
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(res)).toBe(500);
+    expect(fake.players).toHaveLength(0);
+  });
+
+  it("omits lastIp on resume when the client IP is unavailable", async () => {
+    await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    ddb.send.mockClear();
+    await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi", ip: null }));
+    const update = ddb.send.mock.calls
+      .map(([cmd]) => (cmd as { input?: Record<string, unknown> }).input)
+      .find((input) => typeof input?.UpdateExpression === "string");
+    expect(update?.UpdateExpression).not.toContain("lastIp");
+    expect(update?.ExpressionAttributeValues).toEqual({ ":h": expect.anything(), ":now": expect.anything(), ":ttl": expect.anything() });
+  });
+
+  it("reserves the nickname atomically inside the join transaction", async () => {
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(res)).toBe(201);
+    const tx = ddb.send.mock.calls
+      .map(([cmd]) => (cmd as { input?: { TransactItems?: unknown[] } }).input)
+      .find((input) => Array.isArray(input?.TransactItems));
+    const items = tx?.TransactItems as { Put?: { Item?: Record<string, unknown>; ConditionExpression?: string } }[] | undefined;
+    const reservation = items?.find((item) => typeof item.Put?.Item?.SK === "string" && item.Put.Item.SK.startsWith("N#"));
+    expect(reservation?.Put?.Item?.SK).toBe("N#ravi");
+    expect(reservation?.Put?.ConditionExpression).toBe("attribute_not_exists(PK)");
+  });
+
+  it("returns 409 when a concurrent join wins the nickname reservation", async () => {
+    ddb.send.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("Transaction cancelled"), {
+        name: "TransactionCanceledException",
+        CancellationReasons: [
+          { Code: "None" },
+          { Code: "None" },
+          { Code: "ConditionalCheckFailed" },
+        ],
+      });
+    });
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi" }));
+    expect(statusOf(res)).toBe(409);
+    expect(bodyOf(res).error).toContain("name is taken");
   });
 
   it("admits 50 different nicknames from one shared NAT IP", async () => {
