@@ -169,6 +169,7 @@
 | 2026-12-07 | Design-tooling batch: hallmark + hairline (create/adopt) + unslop skills in `.agents/skills/` (shared via git); Astryx CLI global; Node 22.12.0 → 22.23.5 LTS (machine-level, satisfies Astryx ≥22.13). No `frontend/src` or dependency changes (pause respected). |
 | 2026-12-07 | `21st` CLI installed globally; `21st login` handed to owner (browser callback can't complete from agent session) — run it in a terminal, then `21st whoami` to confirm; MCP wiring after auth. |
 | 2026-12-07 | Owner logged in (`21st whoami` OK); `21st-dev` MCP wired via token from `~/.config/21st/auth.json` → global config, `opencode mcp list` = connected. Secret never printed or committed. |
+| 2026-12-13 | Host sign-in password toggle + full demo removal (`feat/host-auth-cleanup`) | `PasswordInput` with Eye/EyeOff toggle (aria-pressed, pass-through autocomplete/minLength/required) on all four host password fields; deleted `mock.ts`, `demo.ts`, `DemoBar`, `DemoRecovery` and every `isMockMode`/`mockApi`/`MOCK-ADMIN` branch (Admin, AdminRoom, Join, Play, hooks, `api.ts`); dropped `ModeChip`, `?mock` handling, `VITE_MOCK`, dead demo CSS; `SRS.md` fallback row + `frontend/AGENTS.md` §5 synced. Frontend typecheck + build clean; live-login smoke pending owner Cognito keys. |
 
 ## Open items
 

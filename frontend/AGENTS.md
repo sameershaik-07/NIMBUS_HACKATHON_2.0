@@ -39,7 +39,7 @@ never referenced by `pages/Play*`.
 ## 5. Dev & mock
 
 - `VITE_HTTP_API`, `VITE_EVENT_HTTP`, `VITE_EVENT_REALTIME`, `VITE_EVENT_API_KEY`, `VITE_COGNITO_*` come from SAM outputs (see `.env.example`).
-- `lib/mock.ts` replays a scripted room (join → start → questions → lock → over) so UI work never blocks on AWS.
+- Local dev runs against the deployed stack: copy `.env.example` to `.env`, fill the values from `sam deploy` outputs, then `npm run dev` (the dev server proxies `/api` to `VITE_HTTP_API`). Host sign-in needs a real Cognito admin account; there is no offline or demo mode.
 - CSV/JSON uploader parses + validates client-side with the shared `zod` schemas and shows field-level errors before upload.
 
 ## 6. Before every PR
