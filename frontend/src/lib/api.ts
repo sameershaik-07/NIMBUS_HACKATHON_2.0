@@ -65,7 +65,7 @@ async function call<T>(path: string, opts: CallOpts = {}): Promise<T> {
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 12_000);
   try {
     const storedAdminJwt = currentAdminJwt();
-    const isAdminCall = !!opts.auth && opts.auth !== "MOCK-ADMIN" && !!storedAdminJwt &&
+    const isAdminCall = !!opts.auth && !!storedAdminJwt &&
       (opts.auth.startsWith("Bearer ") ? opts.auth.slice(7) : opts.auth) === storedAdminJwt;
     let auth = opts.auth;
     if (isAdminCall) auth = (await getValidAdminJwt()) ?? auth;

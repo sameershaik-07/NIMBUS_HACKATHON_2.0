@@ -9,16 +9,13 @@ import {
   ListChecks,
   LogOut,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
 import { PageHeader } from "../components/site/PageHeader";
-import { DemoBar } from "../components/site/DemoBar";
-import { DemoRecovery } from "../components/site/DemoRecovery";
 import { Character, TEAMS, avatarSrc } from "../components/art/Characters";
 import { QuestionBankSchema, type GameType, type OptionKey } from "../../../shared/types";
-import { ApiError, api, clearAdminJwt, loadAdminJwt, saveAdminJwt } from "../lib/api";
+import { ApiError, api, clearAdminJwt, loadAdminJwt } from "../lib/api";
 import {
   adminNameFromJwt,
   cognitoLogin,
@@ -31,8 +28,6 @@ import {
 } from "../lib/auth";
 import { isCognitoConfigured } from "../lib/config";
 import { sfx } from "../lib/sounds";
-import { isMockMode, mockApi } from "../lib/mock";
-import { setDemoMode } from "../lib/demo";
 import { forgetRoom, listRecentRooms, rememberRoom } from "../lib/rooms";
 
 type BankQuestion = { text: string; options: Record<OptionKey, string>; correctOption: OptionKey };
@@ -203,12 +198,7 @@ function parseCsv(text: string): { rows: BankQuestion[]; errors: string[] } {
 
 export function Admin() {
   const nav = useNavigate();
-  const [jwt, setJwt] = useState<string | null>(() => {
-    const token = loadAdminJwt();
-    if (!token) return null;
-    if (token === "MOCK-ADMIN") return isMockMode() ? token : null;
-    return token;
-  });
+  const [jwt, setJwt] = useState<string | null>(() => loadAdminJwt());
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -226,10 +216,8 @@ export function Admin() {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  const mock = isMockMode();
 
   useEffect(() => {
-    if (mock || jwt === "MOCK-ADMIN") return;
     let active = true;
     const refresh = async () => {
       const token = await getValidAdminJwt();
@@ -244,22 +232,16 @@ export function Admin() {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 60_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [jwt, mock]);
+  }, [jwt]);
 
   useEffect(() => {
     const onSessionChange = (event: Event) => {
-      if (mock) return;
       const token = (event as CustomEvent<string | null>).detail;
       setJwt(token);
     };
     window.addEventListener("nimbus:admin-session", onSessionChange);
     return () => window.removeEventListener("nimbus:admin-session", onSessionChange);
-  }, [mock]);
-
-  function signInToken(token: string): void {
-    saveAdminJwt(token);
-    setJwt(token);
-  }
+  }, []);
 
   async function login(): Promise<void> {
     setErr("");
@@ -343,12 +325,6 @@ export function Admin() {
     }
   }
 
-  function enterDemo(): void {
-    setDemoMode(true);
-    signInToken("MOCK-ADMIN");
-    setErr("");
-  }
-
   function logout(): void {
     void signOutAdmin();
     setJwt(null);
@@ -406,27 +382,14 @@ export function Admin() {
     setBusy("create");
     sfx.tap();
     try {
-      let roomCode: string;
-      let questionCount: number;
-      if (mock) {
-        const response = mockApi.createRoom({
-          gameType,
-          questions,
-          timeLimitSec: timeLimit,
-          pointsPerQuestion: points,
-        });
-        roomCode = response.roomCode;
-        questionCount = response.questionCount;
-      } else {
-        const response = await api.createRoom({
-          jwt,
-          gameType,
-          questions,
-          ...(gameType === "LIVE_QUIZ" ? { timeLimitSec: timeLimit } : { pointsPerQuestion: points }),
-        });
-        roomCode = response.roomCode;
-        questionCount = response.questionCount;
-      }
+      const response = await api.createRoom({
+        jwt,
+        gameType,
+        questions,
+        ...(gameType === "LIVE_QUIZ" ? { timeLimitSec: timeLimit } : { pointsPerQuestion: points }),
+      });
+      const roomCode = response.roomCode;
+      const questionCount = response.questionCount;
       rememberRoom({ code: roomCode, gameType, questionCount });
       nav(`/admin/room/${roomCode}`);
     } catch (error) {
@@ -447,7 +410,6 @@ export function Admin() {
     return (
       <main className="wrap-admin admin-page">
         <PageHeader mode="Host" right={<Link className="nav-login" to="/">View site</Link>} />
-        <DemoBar context="Can't reach the live backend to sign in" />
         <div className="admin-login-grid">
           <section className="admin-login-copy">
             <p className="eyebrow">Projector access</p>
@@ -525,26 +487,13 @@ export function Admin() {
                 {authMode === "new-password" && <button className="auth-text-button" type="button" disabled={!!busy} onClick={() => { setAuthMode("login"); setChallengeSession(""); setNewPass(""); setConfirmPass(""); setErr(""); }}>Back to sign in</button>}
                 {authNotice && <p className="auth-notice" role="status">{authNotice}</p>}
                 {err && <p className="form-error" role="alert">{err}</p>}
-                {err && <DemoRecovery message={err} />}
               </form>
             ) : (
               <div className="notice notice-gold" role="status">
-                This build has no Cognito client configured. The offline demo runs the full host flow
-                on this device.
+                This build has no Cognito client configured. Set the deployment&apos;s Cognito client
+                ID and rebuild to enable host sign-in.
               </div>
             )}
-
-            <div className="admin-login-divider">
-              <span>or run it offline</span>
-            </div>
-            <button className="btn btn-secondary btn-block" type="button" onClick={enterDemo}>
-              <Sparkles size={17} aria-hidden="true" />
-              Open the demo console
-            </button>
-            <p className="admin-login-note">
-              Demo mode keeps the room in this browser and mirrors the server rules. Swap to the live
-              arena with one click before judging.
-            </p>
           </section>
         </div>
       </main>
@@ -566,14 +515,13 @@ export function Admin() {
         mode="Host console"
         right={
           <div className="admin-account">
-            <span className="admin-account-name">{mock ? "Demo host" : adminNameFromJwt(jwt)}</span>
+            <span className="admin-account-name">{adminNameFromJwt(jwt)}</span>
             <button className="nav-login" type="button" onClick={logout}>
               <LogOut size={14} aria-hidden="true" /> Sign out
             </button>
           </div>
         }
       />
-      <DemoBar context="Can't reach the live backend to create rooms" />
 
       <header className="admin-head">
         <div>
@@ -587,7 +535,7 @@ export function Admin() {
         <div className="admin-head-badge">
           <ListChecks size={18} aria-hidden="true" />
           <span>
-            {mock ? "Offline demo" : "Live arena"} · {rooms.length} room{rooms.length === 1 ? "" : "s"} on this device
+            Live arena · {rooms.length} room{rooms.length === 1 ? "" : "s"} on this device
           </span>
         </div>
       </header>
@@ -787,7 +735,6 @@ export function Admin() {
             </li>
           </ol>
           {err && <p className="form-error" role="alert">{err}</p>}
-          {err && <DemoRecovery message={err} />}
         </section>
 
         <aside className="admin-side">
