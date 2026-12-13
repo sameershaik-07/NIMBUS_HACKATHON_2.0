@@ -173,4 +173,26 @@ describe("tug finishing", () => {
     expect((response as { statusCode: number }).statusCode).toBe(401);
     expect(JSON.stringify(JSON.parse((response as { body: string }).body))).not.toContain("yourTotal");
   });
+
+  it("omits the ip binding when the client IP is unavailable", async () => {
+    store.authPlayer.mockResolvedValue(player(9));
+    const evt = {
+      ...submitEvent(),
+      headers: { authorization: "Bearer player-token", "x-device-id": "device-0001-x" },
+    } as unknown as Parameters<typeof handler>[0];
+    await handler(evt, {} as never, (() => undefined) as never);
+    // The last-seen refresh is fire-and-forget; let it settle before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const updates = ddb.send.mock.calls
+      .map(([cmd]) => cmd)
+      .filter(
+        (cmd) => (cmd as { constructor?: { name?: string } })?.constructor?.name === "UpdateCommand",
+      );
+    expect(updates.length).toBeGreaterThan(0);
+    for (const update of updates) {
+      const values = (update as { input: { ExpressionAttributeValues: Record<string, unknown> } }).input
+        .ExpressionAttributeValues;
+      expect(":ip" in values).toBe(false);
+    }
+  });
 });

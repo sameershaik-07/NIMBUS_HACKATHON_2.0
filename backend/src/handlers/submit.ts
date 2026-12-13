@@ -40,13 +40,16 @@ function refreshLastSeen(
   now: number,
 ): void {
   try {
+    const ip = getSourceIp(event);
     void ddb
       .send(
         new UpdateCommand({
           TableName: TABLE_NAME,
           Key: { PK: pk(gameId), SK: skPlayer(playerId) },
-          UpdateExpression: "SET lastIp = :ip, lastSeenAt = :now",
-          ExpressionAttributeValues: { ":ip": getSourceIp(event), ":now": now },
+          UpdateExpression:
+            ip === undefined ? "SET lastSeenAt = :now" : "SET lastIp = :ip, lastSeenAt = :now",
+          ExpressionAttributeValues:
+            ip === undefined ? { ":now": now } : { ":ip": ip, ":now": now },
         }),
       )
       .catch(() => console.debug("[skip] submit last-seen refresh failed", { gameId }));

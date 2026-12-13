@@ -61,7 +61,7 @@ export function Play() {
       setErr("");
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        setErr("This seat lives on another device. Rejoin from the phone that took the seat.");
+        setErr("This seat isn't valid on this phone. Rejoin from the phone that took the seat.");
       } else {
         setErr(error instanceof Error ? error.message : "Couldn't load the game state.");
       }
@@ -229,7 +229,7 @@ export function Play() {
         return next;
       });
       if (error instanceof ApiError && error.status === 401) {
-        setSubmitError("This seat lives on another device. Rejoin from the phone that took the seat.");
+        setSubmitError("This seat isn't valid on this phone. Rejoin from the phone that took the seat.");
       } else {
         setSubmitError(error instanceof Error ? error.message : "Answer didn't send. Try again.");
       }

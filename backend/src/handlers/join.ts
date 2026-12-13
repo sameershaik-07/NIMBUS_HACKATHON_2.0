@@ -48,41 +48,55 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     // Idempotent resume: same seat, rotated secret, no new row, no
     // META/count/seq bump, no join broadcast. The client re-GETs state.
     const secret = newPlayerSecret();
+    let resumed = false;
     try {
       await ddb.send(
         new UpdateCommand({
           TableName: TABLE_NAME,
           Key: { PK: pk(gameId), SK: skPlayer(existing.playerId) },
-          UpdateExpression: "SET tokenHash = :h, lastIp = :ip, lastSeenAt = :now",
-          ExpressionAttributeValues: { ":h": hashSecret(secret), ":ip": ip, ":now": now },
+          UpdateExpression: "SET tokenHash = :h, lastIp = :ip, lastSeenAt = :now, #ttl = :ttl",
+          ConditionExpression: "attribute_exists(PK)",
+          ExpressionAttributeNames: { "#ttl": "ttl" },
+          ExpressionAttributeValues: { ":h": hashSecret(secret), ":ip": ip, ":now": now, ":ttl": ttl24h() },
         }),
       );
+      resumed = true;
     } catch (err: unknown) {
-      console.error("join resume failed", err, { gameId });
-      return serverError();
+      if ((err as { name?: string })?.name === "ConditionalCheckFailedException") {
+        // The seat expired between the lookup and the write: fall through to
+        // a fresh join. Drop it from the nickname check so its own name can't
+        // block the rejoin.
+        console.debug("[skip] resume race lost; falling through to fresh join", { gameId });
+        knownPlayers = knownPlayers.filter((p) => p.playerId !== existing.playerId);
+      } else {
+        console.error("join resume failed", err, { gameId });
+        return serverError();
+      }
     }
-    const row = await getPlayer(gameId, existing.playerId).catch(() => null);
-    const res: JoinResponse = {
-      playerId: existing.playerId,
-      playerToken: mintPlayerToken(gameId, existing.playerId, secret),
-      gameId,
-      gameType: game.gameType,
-      team: row?.team ?? (game.gameType === "TUG_OF_WAR" ? team ?? "A" : "SOLO"),
-      snapshot: {
+    if (resumed) {
+      const row = await getPlayer(gameId, existing.playerId).catch(() => null);
+      const res: JoinResponse = {
+        playerId: existing.playerId,
+        playerToken: mintPlayerToken(gameId, existing.playerId, secret),
         gameId,
         gameType: game.gameType,
-        status: game.status,
         team: row?.team ?? (game.gameType === "TUG_OF_WAR" ? team ?? "A" : "SOLO"),
-        score: row?.score ?? 0,
-        totalTimeMs: row?.totalTimeMs ?? 0,
-        answeredCount: row?.answeredCount ?? 0,
-        questionCount: game.questionCount,
-        order: game.gameType === "TUG_OF_WAR" ? [] : (row?.order?.length ? row.order : game.questionIds),
-        seq: game.seq,
-      },
-      resumed: true,
-    };
-    return ok(res);
+        snapshot: {
+          gameId,
+          gameType: game.gameType,
+          status: game.status,
+          team: row?.team ?? (game.gameType === "TUG_OF_WAR" ? team ?? "A" : "SOLO"),
+          score: row?.score ?? 0,
+          totalTimeMs: row?.totalTimeMs ?? 0,
+          answeredCount: row?.answeredCount ?? 0,
+          questionCount: game.questionCount,
+          order: game.gameType === "TUG_OF_WAR" ? [] : (row?.order?.length ? row.order : game.questionIds),
+          seq: game.seq,
+        },
+        resumed: true,
+      };
+      return ok(res);
+    }
   }
 
   const wanted = normalizeName(nickname);
