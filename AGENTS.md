@@ -11,7 +11,7 @@ Players/admins subscribe only — they never publish. All client→server traffi
 
 **Live tracker: `Status.md`** — update it on every code change (new file, fix, decision).
 If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md` in the same step.
-**Frontend is paused** — do not implement `frontend/src/` until the owner lifts the pause.
+Frontend pause was lifted 2026-12-09 (owner decision, see `Status.md`); `frontend/src/` is under active development.
 
 ## 2. Commands
 
@@ -64,17 +64,17 @@ If the change affects behavior/architecture, update `docs/PRD.md` / `docs/SRS.md
 
 ```
 shared/types.ts          contract: events, REST, schemas, scoring math
-backend/template.yaml    SAM: table, Event API, HTTP API, 10 Lambdas, Cognito, S3+CF, budget
+backend/template.yaml    SAM: table, Event API, HTTP API, 11 Lambdas, Cognito, S3+CF, SNS alarms, budget
 backend/samconfig.toml    deploy defaults (stack nimbus-arena-dev, ap-south-1)
-backend/src/handlers/    createGame join getState adminGet start next lock finish submit schedulerLock
-backend/src/lib/         dynamo responses identity(auth tokens) store events(publish) scheduler finishGame
+backend/src/handlers/    createGame join roomInfo getState adminGet start next lock finish submit schedulerLock
+backend/src/lib/         dynamo responses identity(auth tokens) store events(publish) seq scheduler earlyLock tugProgress finishGame
 backend/game_math.py     Python mirror of scoring math (this env has no Node)
-frontend/src/            pages components lib(api, events, mock) + admin + player flows — PAUSED, do not start
+frontend/src/            React 18 SPA: player join/play + host console (pause lifted 2026-12-09)
 docs/PRD.md docs/SRS.md  product + engineering specs (Status.md tracks sync)
 docs/AWS_ACCESS.md       how to give the agent AWS credentials (read before sharing keys)
 Status.md                living tracker: phases, fixes, verification log — update on every change
-scripts/                 verify_logic.py verify_no_leak.py load_test.py
-.github/workflows/       pr-check.yml (CI gates) + deploy-backend.yml (manual deploy)
+scripts/                 verify_logic.py verify_no_leak.py verify_harness_contract.py verify_rope_finish.py smoke_test.py load_test.py provision_aws.py
+.github/workflows/       pr-check.yml (CI gates) + deploy-backend.yml + deploy-frontend.yml (auto deploy on main)
 ```
 
 ## 8. OpenCode tooling (Buildathon lean setup)
@@ -91,8 +91,8 @@ Secrets stay in shell env (`export GITHUB_PAT=...`), never in `opencode.json`.
 | Mobile + multi-tab sync tests | Playwright MCP | 390×844 viewport, no h-overflow; 1 admin + 2 player contexts |
 | PRs, reviews, issues | `gh` CLI (already authed) — GitHub MCP dropped: endpoint has no DCR for OAuth and server env can't resolve `{env:}` headers |
 | Game mechanics guardrails | `.opencode/skills/nimbus-rules` | Rope/leaderboard = admin-only; `500 + time_left` quiz scoring |
-| UI craft + React perf + a11y | `.agents/skills/` (`frontend-design`, `vercel-react-best-practices`, `web-design-guidelines`) + `skills-lock.json` | Consult on any future frontend work (currently paused) |
-| Astryx design system | Global CLI (`npm i -g @astryxdesign/cli`, needs Node ≥22.13) | React 19 + StyleX; do NOT run `astryx init` or add project deps until frontend pause lifts; use `astryx docs/search` + Context7 for API facts |
+| UI craft + React perf + a11y | `.agents/skills/` (`frontend-design`, `vercel-react-best-practices`, `web-design-guidelines`) + `skills-lock.json` | Consult on frontend work |
+| Astryx design system | Global CLI (`npm i -g @astryxdesign/cli`, needs Node ≥22.13) | React 19 + StyleX; do NOT run `astryx init` or add project deps without owner approval; use `astryx docs/search` + Context7 for API facts |
 | 21st Dev components | CLI installed globally (`21st`, logged in); MCP `21st-dev` connected via per-machine global config (Find+Generate tools only via `x-21st-tools: core`) | Token in `~/.config/21st/auth.json` → `Authorization` header in `~/.config/opencode/opencode.jsonc` (never in repo); if MCP auth fails later, re-run `21st login` and ask agent to re-wire; search free, `get_component`/generate paid |
 | Anti-slop build skill | `.agents/skills/hallmark` | `/hallmark <prompt>`; 50 themes, sloplint browser gates via Playwright MCP |
 | Interactive figures | `.agents/skills/hairline-create` + `hairline-adopt` | Agent skills that draw pointer-reactive figures; npm package (`@lucasmarkes/hairline`) only when frontend resumes |

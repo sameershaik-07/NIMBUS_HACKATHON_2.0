@@ -27,6 +27,11 @@ check("quiz instant/120s", quiz_points_for_answer(True, 200, 120), 620)
 check("quiz wrong", quiz_points_for_answer(False, 1000, 60), 0)
 check("quiz timeout", quiz_points_for_answer(True, 61_000, 60), 0)
 check("quiz grace boundary", quiz_points_for_answer(True, 60_400, 60), 500)
+# Half-second boundaries: TS Math.round is half-up, Python round() is
+# banker's — the mirror must agree with TS here (554/506 cases cover the rest).
+check("quiz half-second up", quiz_points_for_answer(True, 5500, 60), 555)
+check("quiz half-second up 2", quiz_points_for_answer(True, 1500, 60), 559)
+check("quiz half-second up 3", quiz_points_for_answer(True, 7500, 60), 553)
 
 # Rope (normalized: 1 correct answer = 4 units at 10 pts/question)
 check("rope neutral", rope_offset(0, 0), 0)

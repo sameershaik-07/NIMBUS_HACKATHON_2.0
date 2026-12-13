@@ -20,7 +20,9 @@ def quiz_points_for_answer(correct: bool, elapsed_ms: float, time_limit_sec: flo
     if elapsed_ms > time_limit_sec * 1000 + QUIZ_GRACE_MS:
         return 0
     elapsed_sec = elapsed_ms / 1000
-    return QUIZ_BASE_POINTS + max(0, round(time_limit_sec - elapsed_sec))
+    # Match TypeScript Math.round (half up toward +inf); Python round() is
+    # banker's (half to even) and disagrees at exact .5 s boundaries.
+    return QUIZ_BASE_POINTS + max(0, math.floor(time_limit_sec - elapsed_sec + 0.5))
 
 
 def rope_offset(team_a_score: float, team_b_score: float, points_per_question: float = 10) -> float:

@@ -67,16 +67,16 @@ publisher over HTTPS with IAM.** Namespace auth modes (set in CloudFormation, no
 
 | Layer | Choice |
 |---|---|
-| Contract | `shared/types.ts` + `zod@3` (imported by both ends; schemas reused for runtime validation) |
+| Contract | `shared/types.ts` + `zod@4` (imported by both ends; schemas reused for runtime validation; shared `Start/Next/Lock/FinishResponse` types) |
 | Backend | TypeScript 5.5, Node 22 LTS, arm64; AWS SDK v3 modular clients; `vitest` for unit tests |
-| Realtime | AWS AppSync Events (API + 2 namespaces; player subscribe key created post-deploy via CLI — CloudFormation cannot return the key value) |
-| Compute | 10 Lambda functions (`createGame join getState adminGet start next lock finish submit schedulerLock`) |
+| Realtime | AWS AppSync Events (API + 2 namespaces; player subscribe key provisioned out-of-band via `scripts/provision_aws.py` or console, ≤365-day rotation) |
+| Compute | 11 Lambda functions (`createGame join roomInfo getState adminGet start next lock finish submit schedulerLock`) |
 | API | API Gateway HTTP API v2 + Cognito JWT authorizer; player routes public + token-checked in code |
 | DB | DynamoDB on-demand, 1 table, TTL `ttl` = now+24 h; handlers enforce expiry in reads and conditional writes because physical TTL deletion is asynchronous |
 | Timers | EventBridge Scheduler one-shot per question (`schedulerLock` target) + idempotent `lock`; schedules use `ActionAfterCompletion=DELETE`, five retries over one hour, and an encrypted DLQ. All-answered quiz rounds also queue an asynchronous lock immediately; Scheduler remains the deadline fallback with 60-second invocation precision. The five stale schedules found in the live audit were removed on 2026-12-09. |
 | Auth | Cognito User Pool (admin-only creation; verified-email recovery; public app client without a secret; refresh-token revocation enabled) |
-| Hosting/storage | S3 (site only — no bank-archive bucket; banks live as `Q#` items) + CloudFront (OAC, SPA fallback); GitHub Actions deploy (backend live, frontend workflow planned) |
-| IaC/operations | AWS SAM (`backend/template.yaml`, defaults in `backend/samconfig.toml`); structured API access logs and Lambda/AppSync log groups retain 7 days; API default throttle is 1000 requests/s with burst 2000; alarms cover API 5xx, join/submit latency, scheduler failures, and DLQ depth. Alarm actions are not configured because the stack's notification email is still a placeholder. The $1 Budget is an alert, not a spend cap. |
+| Hosting/storage | S3 (site only — no bank-archive bucket; banks live as `Q#` items) + CloudFront (OAC, SPA fallback, `PriceClass_200` incl. India, `Compress`, 60 s error-cache TTL); GitHub Actions auto-deploy backend + frontend on `main` |
+| IaC/operations | AWS SAM (`backend/template.yaml`, defaults in `backend/samconfig.toml`); structured API access logs and Lambda/AppSync log groups retain 7 days; API default throttle is 1000 requests/s with burst 2000; six CloudWatch alarms (API 5xx, join/submit latency, scheduler failures, DLQ depth) notify an SNS topic. Set `NotificationEmail` to a real inbox (`vars.NOTIFICATION_EMAIL` or `--parameter-overrides`); the placeholder default delivers nowhere. The $1 Budget is an alert, not a spend cap. |
 
 ---
 
@@ -118,14 +118,15 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 | Method | Path | Auth | Handler | Purpose |
 |---|---|---|---|---|
 | POST | `/games` | Cognito | `createGame` | Validate bank, allocate room code, store META+Q#, return code/URL/count |
-| POST | `/join` | public (+`deviceId`) | `join` | Validate nickname/team/deviceId, atomic team-cap join, mint player token, publish `PLAYER_JOINED`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409` |
+| POST | `/join` | public (+`deviceId`) | `join` | Validate nickname/team/deviceId, atomic team-cap join + `N#` nickname reservation, mint player token, publish `PLAYER_JOINED` at an atomically allocated `seq`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409`; device-lookup failure → `500` (never degrades to a duplicate seat) |
+| GET | `/rooms/{id}` | public (capability by code) | `roomInfo` | Pre-join room card: game type, status, counts, team counts/cap, `joinable` — no questions, names, or admin identity |
 | GET | `/state?gameId=` | player token + `x-device-id` | `getState` | Snapshot for play + resume (incl. bank for tug, active Q + remaining ms for quiz) |
 | GET | `/games/{id}` | Cognito (owner) | `adminGet` | Admin snapshot: counts, rope offset, leaderboard, current Q, `seq` |
 | POST | `/games/{id}/start` | Cognito (owner) | `start` | Tug: activate already-shuffled player orders + `GAME_STARTED`. Quiz: push Q1 + arm scheduler |
-| POST | `/games/{id}/next` | Cognito (owner) | `next` | Push next question + arm scheduler (requires `QUESTION_RESULTS`; finishes past last Q) |
-| POST | `/games/{id}/lock` | Cognito (owner) | `lock` | Owner early lock: idempotent lock+reveal+leaderboard; DynamoDB rechecks status/index atomically |
-| POST | `/games/{id}/lock-public` | public after deadline/all answered | `lock` | Deadline/all-answered fallback for clients; the atomic condition rejects an early call |
-| POST | `/games/{id}/finish` | Cognito (owner) | `finish` | Force finish + winner resolution |
+| POST | `/games/{id}/next` | Cognito (owner) | `next` | Push next question + arm scheduler (requires `QUESTION_RESULTS`; finishes past last Q); returns `{index, seq}` or `{finished:true}` |
+| POST | `/games/{id}/lock` | Cognito (owner) | `lock` | Owner early lock: idempotent lock+reveal+leaderboard; DynamoDB rechecks status/index atomically; owner response includes the leaderboard |
+| POST | `/games/{id}/lock-public` | public after deadline/all answered | `lock` | Deadline/all-answered fallback for clients; the atomic condition rejects an early call; public response is `{locked, seq}` only — the full leaderboard stays admin-only |
+| POST | `/games/{id}/finish` | Cognito (owner) | `finish` | Force finish + winner resolution; idempotent (`{finished:true, already:true}` on double-click) |
 | POST | `/games/{id}/submit` | player token + `x-device-id` | `submit` | Score one answer transactionally; return `{accepted correct points yourTotal seq}` promptly; all-answered lock and result publish run asynchronously |
 
 Player token: `base64url(gameId.playerId.secret)` in `Authorization: Bearer …`; only `sha256(secret)` is stored;
@@ -161,7 +162,7 @@ Channel rules respected: ≤5 segments, ≤50 chars/segment, `[A-Za-z0-9-]` only
 ## 6. State machines
 
 **Room:** `LOBBY → ACTIVE ⇄ QUESTION_RESULTS (quiz only) → FINISHED`.
-- Tug: `LOBBY → ACTIVE → FINISHED` (finish = all `finished` OR admin force OR safety timeout).
+- Tug: `LOBBY → ACTIVE → FINISHED` (finish = all players `finished` via the exactly-once repair, OR admin force).
 - Quiz per question: `ACTIVE → QUESTION_RESULTS → (next) ACTIVE … → FINISHED`.
 - All transitions are conditional DynamoDB updates; retries and double-clicks are safe.
 
@@ -194,17 +195,19 @@ animation are admin-only; the play channel receives winner text only, no scores)
 
 - Exactly-once scoring: `Put A#… condition attribute_not_exists` inside the scoring transaction. Double-taps and
   retried POSTs return the recorded result with `duplicate:true`, including when the question has since locked.
-- Ordering: AppSync Events documents **no ordering guarantee**, so every broadcast carries monotonic `seq`
-  (`ADD seq :1 … RETURN_UPDATED_NEW`). Clients apply `GET /state` first, then ignore events with `seq ≤ snapshot.seq`.
+- Ordering: AppSync Events documents **no ordering guarantee**, so every broadcast carries monotonic `seq`.
+  Start/next/lock/finish use `ADD seq :1 … RETURN_UPDATED_NEW` directly; join/submit allocate one `seq` per
+  state change with an atomic `ADD #seq :one … ALL_NEW` (`lib/seq.ts`), shared by the play + admin publishes of
+  that change, so concurrent events never share a `seq`. Clients apply `GET /state` first, then ignore events
+  with `seq ≤ snapshot.seq`, and re-`GET /state` on a `seq` gap.
 - Reconnect: token in `localStorage` → `GET /state` → re-subscribe → snapshot-then-delta. Target: playable in < 2 s.
 - Early-lock race: `answeredThisQuestion` increment is conditional on `(status, index)`; after the final answer,
   `submit` asynchronously invokes `schedulerLock`, which calls the same conditional idempotent `lock` as the
   deadline schedule. Only one wins. The HTTP answer acknowledgement does not wait for leaderboard calculation
   or result publication. If queuing fails, the deadline schedule remains active. The room owner may also force
   an early lock.
-- Scheduler misfire guard: `schedulerLock` checks `(index, status)` before delegating; stale schedules no-op.
+- Scheduler misfire guard: `schedulerLock` checks `(index, status)` before delegating; stale schedules no-op. The deadline schedule expression rounds UP to the next whole second so the fallback never fires before `questionDeadlineAt`; a `409 "still active"` throws so Scheduler retries instead of deleting the one-shot.
 - Join/start race: the join transaction requires `status=LOBBY`; once Start changes META, a concurrent late join cannot commit.
-- Transactional seq caveat: DynamoDB `TransactWriteItems` does not return updated META attributes. Join/submit currently read `seq` after commit, so concurrent writes can attach the same latest sequence to multiple events. Admin polling repairs visible state, but the no-loss event SLO needs a transactional outbox or an equivalent ordered publisher before it can be claimed.
 
 ---
 
@@ -217,7 +220,8 @@ animation are admin-only; the play channel receives winner text only, no scores)
 4. `zod` validation at every boundary (bank, join, submit); nicknames trimmed ≤20 chars; bank ≤200 questions,
    text ≤1 KB/field. No S3 bank archive in v1 — banks live as `Q#` items (dropped as YAGNI; the per-question design already solved the 400 KB limit).
 5. API key is subscribe-only (no publish rights) and rotates ≤365 days (created post-deploy via
-   `aws appsync create-api-key`; rotation is a calendar reminder, not a stack parameter).
+   `aws appsync create-api-key` or `scripts/provision_aws.py`, which reuses a live key; rotation is a
+   calendar reminder, not a stack parameter).
 6. CloudWatch API access, Lambda, and AppSync log groups use seven-day retention. Structured API logs omit IP address and request bodies; keep player-path logs free of PII and answer keys.
 7. `/lock` is Cognito-owner-only (early lock); `/lock-public` is public only for a deadline/all-answered request. The DynamoDB condition repeats the deadline/all-answered guard to close request races.
 8. An owner lock retry that finds the lock already committed republishes the reveal at a new `seq` (status must still be `QUESTION_RESULTS` for that index). Public retries return the idempotent response without broadcasting, so the replay path cannot be amplified anonymously.
@@ -235,7 +239,7 @@ animation are admin-only; the play channel receives winner text only, no scores)
 | 500 players × 10 questions | 0 lost events, 0 duplicate scores |
 | refresh → playable | < 2 s |
 
-Method: `scripts/load_test.py` joins cumulative waves into one lobby, waits for admin Start, then measures one answer burst. It uses a bounded worker pool and does not measure WebSocket delivery, duplicate-submit retries, or a full 10-question game. On 2026-12-09, a controlled one-player live flow passed all HTTP handlers and the scheduler-lock target. One warm submit took 869 ms client-side and one warm API integration sample was 403 ms; eight warm state reads had 468 ms median and 787 ms p95 client-side. Cold submit took 1.956 s client-side; observed Lambda init durations ranged roughly 315–684 ms. A 10-player run with 8 workers accepted all 10 answers but had submit p50 1,319 ms and p95 1,655 ms. A 100-player join wave with 25 workers reached only 72 joins because the AWS account's regional Lambda concurrency quota is 10; API Gateway returned 503 and CloudWatch recorded throttles. A request to raise the quota to 1,000 is open with AWS. These are diagnostic samples from the agent host, not a 500-player SLO run or Indian mobile-network measurement. The p95 submit target is not met; 100–500 player and publish-to-receive tests must be repeated after the quota is raised. Provisioned concurrency remains disabled because it adds continuous cost and the configured $1 budget has no valid notification recipient. The current player screen does not call `/lock-public` when its countdown reaches zero, so timeout-only rounds can still wait for Scheduler's up-to-60-second fallback; frontend timer wiring is pending while frontend work is paused.
+Method: `scripts/load_test.py` joins cumulative waves into one lobby (one stable `deviceId` per bot, `x-device-id` on `/state`+`/submit`), waits for admin Start, then measures one answer burst. It uses a bounded worker pool and does not measure WebSocket delivery, duplicate-submit retries, or a full 10-question game. On 2026-12-09, a controlled one-player live flow passed all HTTP handlers and the scheduler-lock target. One warm submit took 869 ms client-side and one warm API integration sample was 403 ms; eight warm state reads had 468 ms median and 787 ms p95 client-side. Cold submit took 1.956 s client-side; observed Lambda init durations ranged roughly 315–684 ms. A 10-player run with 8 workers accepted all 10 answers but had submit p50 1,319 ms and p95 1,655 ms. A 100-player join wave with 25 workers reached only 72 joins because the AWS account's regional Lambda concurrency quota is 10; API Gateway returned 503 and CloudWatch recorded throttles. A request to raise the quota to 1,000 is open with AWS. These are diagnostic samples from the agent host, not a 500-player SLO run or Indian mobile-network measurement. The p95 submit target is not met; 100–500 player and publish-to-receive tests must be repeated after the quota is raised. Provisioned concurrency remains disabled because it adds continuous cost; the $1 budget and the six CloudWatch alarms now notify the `NotificationEmail` SNS topic once the owner sets a real inbox. The player screen retries `/lock-public` with backoff until the snapshot shows the lock; Scheduler remains the no-client fallback.
 
 ---
 
@@ -244,8 +248,8 @@ Method: `scripts/load_test.py` joins cumulative waves into one lobby, waits for 
 | Level | What | Where |
 |---|---|---|
 | Unit | scoring (spec examples 554/506), rope clamp, shuffle preservation, timeout-adjusted ranking, room-code alphabet, token round-trip | `backend/src/lib/game.test.ts` (`vitest run`) + `backend/game_math.py` via `scripts/verify_logic.py` |
-| Contract | no-leak: serialize every `PlayEvent` variant, assert no `correctOption`/`answer`/`key` field | `scripts/verify_no_leak.py` (CI gate) |
-| Integration | join cap (6th → 409), join/start race, public early-lock rejection, owner force-lock, double-submit → `duplicate:true`, lock idempotency, finish/submit race, tie-breaks | manual rehearsal checklist (automated suite planned) |
+| Contract | no-leak: inspect every `PlayEvent` variant + every `publishPlay` call site, assert no `correctOption` except `QUESTION_LOCKED` | `scripts/verify_no_leak.py` (CI gate) |
+| Integration | join cap (6th → 409), join/start race, public early-lock rejection, owner force-lock, double-submit → `duplicate:true`, lock idempotency, finish/submit race, tie-breaks, seat-pin resume, IAM-vs-handler gate | `vitest run` (14 files, incl. `iam.test.ts`) + manual rehearsal checklist |
 | Load | 100 → 500 simulated players; measure SLOs | `scripts/load_test.py` |
 | Manual | 360 px player flow, projector admin flow, airplane-mode resume, same-phone seat resume, wrong-phone seat prompt, DevTools leak check | acceptance criteria in PRD §5 (FR-01/FR-05/FR-06/FR-101) |
 
@@ -283,17 +287,27 @@ SCP. `aws sts get-caller-identity` succeeding is not enough — probe one read p
 deny; use it for deploy. Account IDs stay redacted in this repo by policy.
 
 1. `cd backend && npm i && npm run build && sam build && sam deploy` (defaults in `samconfig.toml`;
-   first run uses `--guided` to set the SAM artifact bucket). CI equivalent: `.github/workflows/pr-check.yml`
-   (typecheck + vitest + python gates + `sam validate --lint`); manual deploy: `deploy-backend.yml`.
-2. Create the admin user: `aws cognito-idp admin-create-user …` and set a permanent password. Include a reachable email address and mark it verified only after confirming account ownership, for example with `aws cognito-idp admin-update-user-attributes --user-pool-id <pool-id> --username <username> --user-attributes Name=email,Value=<admin-email> Name=email_verified,Value=true`. Cognito's default email delivery is used; no custom SES setup is required.
-   Create the player subscribe key: `aws appsync create-api-key --api-id <EventApiId> --expires <epoch>`.
-3. `cd frontend && npm i && npm run build` with `VITE_*` from stack outputs; sync `dist/` to `SiteBucket`;
-   `aws cloudfront create-invalidation --distribution-id … --paths '/*'`. (No frontend deploy workflow yet — manual until Phase C.)
+   first run uses `--guided` to set the SAM artifact bucket). CI: `.github/workflows/pr-check.yml`
+   (backend + frontend typecheck, vitest, python gates + `sam validate --lint`); auto-deploy on `main`:
+   `deploy-backend.yml` (backend/shared) + `deploy-frontend.yml` (frontend/shared, `VITE_*` derived from
+   stack outputs). Both deploy jobs are serialized on one `production` concurrency group and run on `main` only.
+2. Create the admin user: `python3 scripts/provision_aws.py --create-admin host@campus.edu` (or
+   `aws cognito-idp admin-create-user …` + permanent password). Confirm the inbox owns the address before
+   marking it verified (`admin-update-user-attributes … Name=email_verified,Value=true`); self-service reset
+   needs a verified email. Cognito's default email delivery is used; no custom SES setup is required.
+   Create the player subscribe key: `aws appsync create-api-key --api-id <EventApiId> --expires <epoch>`,
+   or `python3 scripts/provision_aws.py` (reuses a live key when one has >24 h left).
+3. Frontend env comes from stack outputs automatically: `scripts/provision_aws.py` writes the git-ignored
+   `frontend/.env` for local dev; the `deploy-frontend` workflow reads outputs and injects `VITE_EVENT_API_KEY`
+   from the `production` secret. Manual equivalent: build with `VITE_*`, `aws s3 sync dist/`, then
+   `aws cloudfront create-invalidation --distribution-id … --paths '/*'`.
 4. Rotate predictably: the player subscribe key expires ≤365 days — set a calendar reminder.
-   Budget alert email is the `NotificationEmail` stack parameter.
-5. Pre-demo: open a dry-run room 60 s before judging (warms Lambda), arm the $1 Budget alarm, start the
-   fallback screen-recording.
-6. Rollback: `sam rollback` / previous CloudFront deployment; rooms are ephemeral (TTL 24 h) so no data migration.
+   Set the owner inbox once: `vars.NOTIFICATION_EMAIL` (production env) or
+   `--parameter-overrides NotificationEmail=you@example.com`; alarms + $1 budget notify that SNS topic.
+5. Pre-demo: open a dry-run room 60 s before judging (warms Lambda), confirm the alarm topic has a
+   confirmed subscription, start the fallback screen-recording.
+6. Rollback: re-run the deploy workflows from the last green `main` SHA (or `git checkout <sha> && sam deploy`);
+   rooms are ephemeral (TTL 24 h) so no data migration.
 
 ### Admin Cognito session behavior
 
@@ -308,9 +322,9 @@ The SPA sends the Cognito ID token to API Gateway because the HTTP API JWT autho
 | Leaderboard > 240 KB event | Top-50 in event, full list over `GET /games/{id}` |
 | 1000 WCU/s per partition | §3 ceiling; shard PK if exceeded |
 | Scheduler disabled in region | Admin lock button + all-answered lock; active clients request `/lock-public` at countdown expiry; Scheduler remains the no-client fallback |
-| Scheduler deadline delay | Scheduler has 60-second invocation precision even with flexible windows off; trigger `/lock-public` from the client countdown when frontend work resumes, retain Scheduler as fallback |
-| Concurrent event sequence reuse | Transactional writes do not return the updated `seq`; a read-after-write may observe a later concurrent sequence. Add a durable outbox/ordered publisher before asserting zero event loss |
-| Cold-start latency | Cold starts remain measurable and the submit SLO is unmet. Provisioned concurrency is disabled while the $1 budget alert has no valid destination; review its recurring cost and owner alert contact before enabling it |
+| Scheduler deadline delay | Scheduler has 60-second invocation precision even with flexible windows off; the player client retries `/lock-public` at countdown expiry with backoff, Scheduler remains the no-client fallback |
+| Concurrent event sequence reuse | Resolved: every broadcast `seq` is atomically allocated (`lib/seq.ts` for join/submit, `ALL_NEW` for start/next/lock/finish), so concurrent events never share a `seq`. Clients still repair via snapshot on a `seq` gap. |
+| Cold-start latency | Cold starts remain measurable and the submit SLO is unmet. Provisioned concurrency is disabled; review its recurring cost before enabling it. Alarms + budget notify the SNS topic once `NotificationEmail` is a real inbox. |
 | Lambda account quota | Current regional concurrency quota is 10; higher bursts returned 503. Request to increase to 1,000 is open with AWS; repeat 100–500 player load tests after approval |
 | IAM scope | DynamoDB actions are restricted per Lambda to handler access patterns. Submit's `lambda:InvokeFunction` permission is scoped to `SchedulerLockFn` |
 | Demo network failure | Pre-recorded video |
@@ -319,6 +333,8 @@ The SPA sends the Cognito ID token to API Gateway because the HTTP API JWT autho
 
 | Gate | Result |
 |---|---|
+| 2026-12-14 integration-audit remediation (`fix/integration-audit-green`) | `JoinFn`+`GetStateFn` IAM gaps closed (verified missing on live roles) + `iam.test.ts` CI gate; `N#` atomic nickname reservation; realtime `data`-array decode + `connection_ack`-gated subscribe + error-frame handling + per-channel auth gating; snapshot-first `useRealtime` with 5 s live poll; room-keyed remounts; device-aware smoke/load harnesses + contract gate; frontend typecheck in `pr-check`; shared `production` deploy concurrency + main-only guard; owner-only `/lock-public` response; scheduler round-up + early-fire retry; publish `AbortSignal`; atomic publish `seq`; `quizQuestionsPresented` + shared response types; finish idempotency; SNS alarm topic + `AlarmActions`; `PriceClass_200`; CloudFront `Compress` + error-cache TTL; room-info 7-day retention (live); `verify_no_leak.py` 1b/1d repaired; Python/TS half-second rounding aligned; dead frontend code + unused deps removed; react-router-dom 7 + zod 4; `vitest` 5.1.2 aligned (frontend audit clean). Backend: typecheck clean, 79/79 vitest; frontend: typecheck + 5/5 tests + build clean; all Python gates PASS; `sam validate --lint` valid. Deploy verification (live smoke of resume/`resumed:true`, realtime frames, alarm delivery) is the remaining step before merge |
+| `npm run typecheck` | clean |
 | `npm run typecheck` | clean |
 | `npm run build` + `vitest run` | build OK; 10/10 tests pass (incl. normalized rope) |
 | `python3 scripts/verify_logic.py` | PASS (spec 554/506, rope, shuffle, ranking) |
