@@ -9,6 +9,10 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -33,6 +37,7 @@ jobs:
             perf
             build
             ci
+            test
             infra
             chore
             revert
@@ -47,10 +52,17 @@ jobs:
           npm ci
           npm run typecheck
           npm test
-      - name: Python logic + no-leak gates
+      - name: Frontend typecheck + unit tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Python logic + no-leak + harness-contract gates
         run: |
           python3 scripts/verify_logic.py
           python3 scripts/verify_no_leak.py
+          python3 scripts/verify_harness_contract.py
       - name: Validate SAM template
         working-directory: backend
         run: |
