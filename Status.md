@@ -43,6 +43,7 @@
 | 71 | `frontend/src/styles/app.css` | Tug card art: dropped our extra corner radius — the illustration carries its own rounded frame, which was doubling up and clashing at the card corners. |
 | 72 | `frontend/src/styles/app.css` | Tug card visual: art now fills the box edge-to-edge (padding removed, 2:1 aspect, absolute cover) instead of floating in padding. Verified desktop + 390 px, no overflow. |
 | 73 | `frontend/src/pages/Home.tsx` | Footer copy rewritten as a production site (no hackathon references on the page). |
+| 74 | `.github/workflows/deploy-frontend.yml` | Install `shared` dependencies before the frontend build so TypeScript can resolve the `zod` dependency imported by `shared/types.ts`. |
 | 1 | `backend/template.yaml` (StartFn/NextFn) | `LOCK_FN_ARN` now points at `SchedulerLockFn`, not HTTP-shaped `LockFn` |
 | 2 | `backend/template.yaml` (EventApi) | Added `AwsRegion` to Cognito config |
 | 3 | `backend/src/handlers/schedulerLock.ts` | Removed dead imports/`void` block |

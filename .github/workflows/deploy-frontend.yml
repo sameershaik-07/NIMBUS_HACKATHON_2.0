@@ -37,6 +37,9 @@ jobs:
           # (Previously secrets.AWS_REGION, which was never set — the run failed with
           # "Input required and not supplied: aws-region".)
           aws-region: ap-south-1
+      - name: Install shared dependencies
+        working-directory: shared
+        run: npm ci
       - run: npm ci
       - run: npm run build
         env:
