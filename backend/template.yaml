@@ -573,10 +573,22 @@ Resources:
           MetricName: ScheduleCreateFailures
           MetricValue: "1"
 
+  # Alarms notify the owner address. Set NotificationEmail to a real inbox via
+  # `--parameter-overrides NotificationEmail=you@example.com`, samconfig, or the
+  # deploy-backend workflow variable — the placeholder default delivers nowhere.
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub ${AWS::StackName}-alarms
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref NotificationEmail
+
   Api5xxAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub ${AWS::StackName}-api-5xx
+      AlarmActions: [!Ref AlarmTopic]
       AlarmDescription: HTTP API returned at least one server error in five minutes.
       Namespace: AWS/ApiGateway
       MetricName: 5xx
@@ -597,6 +609,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub ${AWS::StackName}-join-p95-latency
+      AlarmActions: [!Ref AlarmTopic]
       AlarmDescription: Join Lambda p95 exceeded one second for two of three five-minute periods.
       Namespace: AWS/Lambda
       MetricName: Duration
@@ -615,6 +628,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub ${AWS::StackName}-submit-p95-latency
+      AlarmActions: [!Ref AlarmTopic]
       AlarmDescription: Submit Lambda p95 exceeded one second for two of three five-minute periods.
       Namespace: AWS/Lambda
       MetricName: Duration
@@ -633,6 +647,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub ${AWS::StackName}-scheduler-target-errors
+      AlarmActions: [!Ref AlarmTopic]
       AlarmDescription: EventBridge Scheduler failed to invoke a target in five minutes.
       Namespace: AWS/Scheduler
       MetricName: TargetErrorCount
@@ -651,6 +666,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub ${AWS::StackName}-scheduler-create-failures
+      AlarmActions: [!Ref AlarmTopic]
       AlarmDescription: A game start or next-question handler failed to create its scheduler fallback.
       Namespace: Nimbus/Arena
       MetricName: ScheduleCreateFailures
@@ -673,6 +689,7 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: !Sub ${AWS::StackName}-scheduler-dlq-messages
+      AlarmActions: [!Ref AlarmTopic]
       AlarmDescription: A scheduler invocation failure was saved to the dead-letter queue.
       Namespace: AWS/Scheduler
       MetricName: InvocationsSentToDeadLetterCount
@@ -736,12 +753,15 @@ Resources:
         Enabled: true
         DefaultRootObject: index.html
         HttpVersion: http2
-        PriceClass: PriceClass_100
+        # PriceClass_200: North America/Europe/Asia including India (the hall
+        # audience is ap-south-1). PriceClass_100 excludes Indian edges.
+        PriceClass: PriceClass_200
         DefaultCacheBehavior:
           TargetOriginId: site-origin
           ViewerProtocolPolicy: redirect-to-https
           AllowedMethods: [GET, HEAD, OPTIONS]
           CachedMethods: [GET, HEAD]
+          Compress: true
           ForwardedValues:
             QueryString: false
             Cookies:
@@ -758,9 +778,11 @@ Resources:
           - ErrorCode: 404
             ResponseCode: 200
             ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 60
           - ErrorCode: 403
             ResponseCode: 200
             ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 60
 
   SiteBucketPolicy:
     Type: AWS::S3::BucketPolicy
