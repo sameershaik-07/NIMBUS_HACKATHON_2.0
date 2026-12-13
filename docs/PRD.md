@@ -18,7 +18,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 
 ## 2. Non-goals (explicitly out of scope for v1)
 
-- No player accounts, passwords, or social login. Players are identified by a per-game secret token only.
+- No player accounts, passwords, or social login. Players are identified by a per-game secret token plus a stable per-phone device id (seat pin, `x-device-id`); no personal data is collected.
 - No native apps. One responsive web app for mobile players + desktop admin.
 - No cross-game tournaments, persistent seasons, or global leaderboards. Each game room is self-contained and auto-expires after 24 h (DynamoDB TTL).
 - No in-game chat, voice, or video.
@@ -29,7 +29,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | Persona | Device | Auth | Can do |
 |---|---|---|---|
 | **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito username/password (admin-only user pool, CLI-provisioned); verified email password recovery | Create rooms, upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen |
-| **Student Player** | Personal smartphone browser (Chrome Android / Safari iOS, 4G/5G/Wi-Fi) | None — joins via QR/link + nickname; receives a secret `playerToken` stored in `localStorage` | Join a team (Tug) or the solo field (Quiz), answer questions with large touch targets, resume after refresh/drop |
+| **Student Player** | Personal smartphone browser (Chrome Android / Safari iOS, 4G/5G/Wi-Fi) | None — joins via QR/link + nickname; receives a secret `playerToken` in `localStorage` and mints a stable device id that pins the seat to that phone | Join a team (Tug) or the solo field (Quiz), answer questions with large touch targets, resume after refresh/drop |
 
 ## 4. Core user journeys
 
@@ -53,10 +53,11 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 5. Server locks the question when everyone answered **or** the timer expires → leaderboard updates → admin clicks **Next** → repeat → final podium.
 
 ### J3 — Player joins and plays (both games)
-1. Scan QR / open link → enter nickname (+ team for Tug) → land on lobby/waiting screen.
+1. Scan QR / open link → enter nickname (+ team for Tug) → land on lobby/waiting screen. A nickname already taken in the room returns `409` — pick another name.
 2. Game starts automatically on their phone (via real-time event).
 3. Answer with ≥48 px touch targets. Double-taps are safe (idempotent scoring).
-4. Refresh or lose 4G mid-game → reopen link → resume exactly where they left off (token in `localStorage` + `GET /state` snapshot + `seq`-ordered events).
+4. Refresh or lose 4G mid-game → reopen link → resume exactly where they left off (token in `localStorage` + `GET /state` snapshot + `seq`-ordered events). Rejoining from the same phone resumes the same seat (`resumed:true`, no extra headcount); opening the seat from a different phone is rejected with a "rejoin from the phone that took the seat" message.
+5. If the room is unreachable, the player gets a **Try again** card (in-place retry) instead of a dead end; the seat survives in `localStorage`.
 
 ## 5. Functional requirements
 
@@ -68,14 +69,14 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-02 | Room creation yields a 6-char Room Code (unambiguous alphabet, no `0/O/1/I/L`), join URL, and QR | Code matches `^[A-Z2-9]{6}$`; QR scans to the join URL on stock camera apps |
 | FR-03 | Question bank upload via JSON/CSV with template + client-side preview and server-side re-validation | Invalid files rejected with field-level errors; max 200 questions; each item has text + 4 options + `correctOption` |
 | FR-04 | Real-time sync of joins, starts, questions, locks, scores, rope, leaderboard, game-over to all connected clients | Measured p95 publish→receive < 300 ms in load test (see SRS §10); zero lost events at 500 players |
-| FR-05 | Mobile reconnect/resume without re-entry of nickname | Refresh mid-question → playable again in < 2 s with score intact |
+| FR-05 | Mobile reconnect/resume without re-entry of nickname | Refresh mid-question → playable again in < 2 s with score intact; same-phone rejoin resumes the seat with no extra headcount; wrong-phone seat access shows a rejoin prompt, never another player's state |
 | FR-06 | `correctOption` never reaches a player client before the lock event | Automated no-leak test green (serializes every outbound payload type); staging DevTools check on demo day |
 
 ### 5.2 Game 1 — Online Tug of War
 
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| FR-101 | Exactly two teams, 1–5 players each; server enforces the cap atomically | 6th join to a full team returns 409; concurrent double-joins cannot exceed 5 |
+| FR-101 | Exactly two teams, 1–5 players each; server enforces the cap atomically | 6th join to a full team returns 409; concurrent double-joins cannot exceed 5; duplicate nickname returns 409 name-taken; same-device rejoin resumes (`resumed:true`) without growing either count |
 | FR-102 | On Start, every player receives the full bank in an independently shuffled (Fisher-Yates) order | 2 players × 10 questions → 20 scored submissions; orders differ (probabilistically) per player |
 | FR-103 | Simultaneous self-paced race; no waiting on teammates/opponents | Player B can finish while Player A is on Q2; both scores count |
 | FR-104 | Correct = +N points (default 10) to the player's team and a visible rope pull; wrong = 0 pts, no rope movement | Rope offset = `clamp((B−A) × 4 / pointsPerQuestion, −100, +100)` — 1 correct answer always pulls 4 units; clamps at ±100 |

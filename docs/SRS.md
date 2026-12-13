@@ -246,7 +246,7 @@ Method: `scripts/load_test.py` joins cumulative waves into one lobby, waits for 
 | Contract | no-leak: serialize every `PlayEvent` variant, assert no `correctOption`/`answer`/`key` field | `scripts/verify_no_leak.py` (CI gate) |
 | Integration | join cap (6th → 409), join/start race, public early-lock rejection, owner force-lock, double-submit → `duplicate:true`, lock idempotency, finish/submit race, tie-breaks | manual rehearsal checklist (automated suite planned) |
 | Load | 100 → 500 simulated players; measure SLOs | `scripts/load_test.py` |
-| Manual | 360 px player flow, projector admin flow, airplane-mode resume, DevTools leak check | rehearsal checklist in PRD §7 |
+| Manual | 360 px player flow, projector admin flow, airplane-mode resume, same-phone seat resume, wrong-phone seat prompt, DevTools leak check | acceptance criteria in PRD §5 (FR-01/FR-05/FR-06/FR-101) |
 
 ---
 
