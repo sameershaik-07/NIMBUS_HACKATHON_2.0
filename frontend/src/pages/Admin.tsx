@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Download,
+  Eye,
+  EyeOff,
   FileJson,
   ListChecks,
   LogOut,
@@ -34,6 +36,58 @@ import { setDemoMode } from "../lib/demo";
 import { forgetRoom, listRecentRooms, rememberRoom } from "../lib/rooms";
 
 type BankQuestion = { text: string; options: Record<OptionKey, string>; correctOption: OptionKey };
+
+interface PasswordInputProps {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  label: string;
+  placeholder?: string;
+  minLength?: number;
+  required?: boolean;
+}
+
+/** Password field with a show/hide toggle; each instance keeps its own visibility state. */
+function PasswordInput({
+  id,
+  value,
+  onChange,
+  autoComplete,
+  label,
+  placeholder,
+  minLength,
+  required,
+}: PasswordInputProps) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <span className="password-wrap">
+        <input
+          id={id}
+          type={show ? "text" : "password"}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          autoComplete={autoComplete}
+          placeholder={placeholder}
+          minLength={minLength}
+          required={required}
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          aria-pressed={show}
+          aria-label={show ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          title={show ? "Hide password" : "Show password"}
+          onClick={() => setShow((current) => !current)}
+        >
+          {show ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+        </button>
+      </span>
+    </div>
+  );
+}
 
 const QUIZ_PRESET: BankQuestion[] = [
   {
@@ -444,31 +498,22 @@ export function Admin() {
                     disabled={authMode === "reset-confirm"}
                   />
                 </div>}
-                {authMode === "login" && <div className="field">
-                  <label htmlFor="admin-pass">Password</label>
-                  <input
-                    id="admin-pass"
-                    type="password"
-                    value={pass}
-                    onChange={(event) => setPass(event.target.value)}
-                    autoComplete="current-password"
-                    placeholder="••••••••"
-                    required
-                  />
-                </div>}
+                {authMode === "login" && <PasswordInput
+                  id="admin-pass"
+                  label="Password"
+                  value={pass}
+                  onChange={setPass}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  required
+                />}
                 {authMode === "reset-confirm" && <div className="field">
                   <label htmlFor="reset-code">Email verification code</label>
                   <input id="reset-code" value={resetCode} onChange={(event) => setResetCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" required />
                 </div>}
                 {(authMode === "new-password" || authMode === "reset-confirm") && <>
-                  <div className="field">
-                    <label htmlFor="new-pass">New password</label>
-                    <input id="new-pass" type="password" value={newPass} onChange={(event) => setNewPass(event.target.value)} autoComplete="new-password" minLength={8} required />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="confirm-pass">Confirm new password</label>
-                    <input id="confirm-pass" type="password" value={confirmPass} onChange={(event) => setConfirmPass(event.target.value)} autoComplete="new-password" minLength={8} required />
-                  </div>
+                  <PasswordInput id="new-pass" label="New password" value={newPass} onChange={setNewPass} autoComplete="new-password" minLength={8} required />
+                  <PasswordInput id="confirm-pass" label="Confirm new password" value={confirmPass} onChange={setConfirmPass} autoComplete="new-password" minLength={8} required />
                 </>}
                 <button className="btn btn-block btn-lg" type="submit" disabled={!!busy}>
                   {busy === "login" ? "Signing in…" : busy === "new-password" ? "Updating password…" : busy === "reset-request" ? "Sending code…" : busy === "reset-confirm" ? "Updating password…" : authMode === "login" ? "Sign in" : authMode === "reset-request" ? "Send reset code" : authMode === "reset-confirm" ? "Reset password" : "Set password"}
