@@ -144,6 +144,29 @@ describe("lock question read ordering", () => {
     );
   });
 
+  it("does not expose the full leaderboard to a public lock caller", async () => {
+    store.getGame.mockResolvedValue({ ...game, questionDeadlineAt: 1_000 });
+    store.listPlayers.mockResolvedValue([
+      { playerId: "p1", name: "Ada", score: 1000, totalTimeMs: 1000, answeredCount: 1 },
+    ]);
+    ddb.send.mockImplementation(async (command: unknown) => {
+      if (command instanceof GetCommand) return { Item: { correctOption: "B" } };
+      if (command instanceof UpdateCommand) {
+        return { Attributes: { ...game, status: "QUESTION_RESULTS", seq: 6 } };
+      }
+      throw new Error("unexpected command");
+    });
+    const publicEvent = ownerEvent();
+    delete (publicEvent.requestContext as { authorizer?: unknown }).authorizer;
+
+    const response = await run(publicEvent);
+    const body = bodyOf(response);
+
+    expect((response as { statusCode: number }).statusCode).toBe(200);
+    expect(body.locked).toBe(true);
+    expect(body.leaderboard).toBeUndefined();
+  });
+
   it("does not republish when a public retry finds the lock committed", async () => {
     store.getGame.mockResolvedValue({ ...game, status: "QUESTION_RESULTS", seq: 6 });
     const publicEvent = ownerEvent();

@@ -31,14 +31,17 @@ export const handler: Handler<SchedulerPayload, { locked: boolean }> = async (pa
     body?: string;
   };
   // A 5xx means the lock did not commit (e.g. the answer-key read was
-  // throttled). Throw so EventBridge Scheduler applies its retry/DLQ policy.
-  if (typeof res?.statusCode === "number" && res.statusCode >= 500) {
-    throw new Error(`lock handler failed with status ${res.statusCode}`);
-  }
+  // throttled). A 409 "still active" means the schedule fired a fraction early;
+  // both must throw so EventBridge Scheduler applies its retry/DLQ policy
+  // instead of deleting the one-shot fallback on a successful invocation.
+  let parsed: { locked?: boolean; error?: string } = {};
   try {
-    const parsed = JSON.parse(res?.body ?? "{}") as { locked?: boolean };
-    return { locked: !!parsed.locked };
+    parsed = JSON.parse(res?.body ?? "{}") as { locked?: boolean; error?: string };
   } catch {
-    return { locked: false };
+    /* handled below */
   }
+  if ((typeof res?.statusCode === "number" && res.statusCode >= 500) || res?.statusCode === 409) {
+    throw new Error(`lock handler failed with status ${res.statusCode}: ${parsed.error ?? "unknown"}`);
+  }
+  return { locked: !!parsed.locked };
 };

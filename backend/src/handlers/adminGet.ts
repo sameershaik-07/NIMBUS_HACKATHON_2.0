@@ -1,6 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { BatchGetCommand } from "@aws-sdk/lib-dynamodb";
 import {
+  quizQuestionsPresented,
   rankPlayers,
   rankQuizPlayers,
   ropeOffset,
@@ -34,12 +35,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     finished: boolean;
   }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount, finished");
 
-  const questionsPresented =
-    game.currentQuestionIndex < 0
-      ? 0
-      : game.status === "ACTIVE"
-        ? game.currentQuestionIndex
-        : game.currentQuestionIndex + 1;
+  const questionsPresented = quizQuestionsPresented(game.status, game.currentQuestionIndex);
   const leaderboard: LeaderboardEntry[] =
     game.gameType === "LIVE_QUIZ"
       ? rankQuizPlayers(rows, questionsPresented, game.timeLimitSec ?? 60)

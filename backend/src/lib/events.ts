@@ -40,7 +40,9 @@ async function postEvent(channel: string, events: string[]): Promise<void> {
   });
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) headers[k] = String(v);
-  const res = await fetch(url, { method: "POST", headers, body });
+  // A hung /event call must not consume the whole Lambda timeout after the
+  // answer has already been committed. Publishing is best-effort by design.
+  const res = await fetch(url, { method: "POST", headers, body, signal: AbortSignal.timeout(1500) });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`AppSync publish failed ${res.status} ${text}`);

@@ -1,7 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { getGame } from "../lib/store.js";
 import { finishGame } from "../lib/finishGame.js";
-import { conflict, notFound, ok, unauthorized } from "../lib/responses.js";
+import { notFound, ok, unauthorized } from "../lib/responses.js";
 
 /** POST /games/{id}/finish — admin force-finish (both game types). */
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
@@ -15,7 +15,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const game = await getGame(gameId);
   if (!game) return notFound("Room not found");
   if (game.adminSub !== adminSub) return unauthorized("Not your room");
-  if (game.status === "FINISHED") return conflict("Already finished");
+  // Idempotent like lock's already:true: an admin double-click is success.
+  if (game.status === "FINISHED") return ok({ finished: true, already: true });
   const done = await finishGame(gameId);
   // `done === false` means a concurrent caller finished first — the room is
   // FINISHED either way, so report success with the race noted.

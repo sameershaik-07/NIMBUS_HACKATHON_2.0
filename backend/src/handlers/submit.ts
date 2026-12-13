@@ -11,6 +11,7 @@ import { ddb, TABLE_NAME, pk, SK_META, skPlayer, skQuestion, skAnswer, ttl24h } 
 import { authPlayer, getGame, getPlayer, getSourceIp } from "../lib/store.js";
 import { bad, conflict, notFound, ok, serverError, unauthorized } from "../lib/responses.js";
 import { publishAdmin, publishPlay } from "../lib/events.js";
+import { allocateSeq } from "../lib/seq.js";
 import { requestEarlyLock } from "../lib/earlyLock.js";
 import { finishGame } from "../lib/finishGame.js";
 import { tugElapsedMs, tugPlayerFinished } from "../lib/tugProgress.js";
@@ -316,10 +317,14 @@ async function submitQuiz(
 
   const fresh = await getGame(gameId);
   const seq = fresh?.seq ?? game.seq + 1;
+  const publishSeq = (await allocateSeq(gameId).catch((e: unknown) => {
+    console.error("publish seq allocation failed", e, { gameId });
+    return null;
+  })) ?? seq;
   const answered = fresh?.answeredThisQuestion ?? 0;
   // Await the publish so Lambda does not freeze the environment with the
   // request still in flight. A publish failure is still non-fatal.
-  await publishAdmin(gameId, seq, {
+  await publishAdmin(gameId, publishSeq, {
     type: "ANSWER_PROGRESS",
     answered,
     total: game.playerCount,
@@ -462,10 +467,14 @@ async function submitTug(
 
   const fresh = await getGame(gameId);
   const seq = fresh?.seq ?? game.seq + 1;
+  const publishSeq = (await allocateSeq(gameId).catch((e: unknown) => {
+    console.error("publish seq allocation failed", e, { gameId });
+    return null;
+  })) ?? seq;
 
   if (correct && fresh) {
-    // Rope sync goes to BOTH channels (Doomsday Arena: same rope on
-    // projector and phones). Scores only — never answers.
+    // Rope sync: ROPE_UPDATE scores ride both channels but the rope is
+    // rendered admin-only (nimbus-rules / FR-105). Scores only, never answers.
     const rope = {
       type: "ROPE_UPDATE" as const,
       teamAScore: fresh.teamAScore,
@@ -478,8 +487,8 @@ async function submitTug(
     // when the Lambda execution environment freezes. Failures stay non-fatal.
     const { lastScorerTeam: _t, ...playRope } = rope;
     await Promise.all([
-      publishAdmin(gameId, seq, rope).catch((e) => console.error("publish rope failed", e)),
-      publishPlay(gameId, seq, playRope).catch((e) => console.error("publish rope play failed", e)),
+      publishAdmin(gameId, publishSeq, rope).catch((e) => console.error("publish rope failed", e)),
+      publishPlay(gameId, publishSeq, playRope).catch((e) => console.error("publish rope play failed", e)),
     ]);
   }
 

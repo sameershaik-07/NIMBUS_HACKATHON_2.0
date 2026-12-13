@@ -210,5 +210,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const leaderboard = await quizLeaderboard(game, idx);
   await publishReveal(gameId, updatedSeq, qId, idx, leaderboard, correctOption);
 
-  return ok({ locked: true, seq: updatedSeq, leaderboard });
+  // The full leaderboard is admin-only (FR-205 / SRS §5). A public deadline
+  // caller only needs the lock acknowledgement; the capped board goes out on
+  // the Cognito-only admin channel via publishReveal.
+  return ok(isOwner ? { locked: true, seq: updatedSeq, leaderboard } : { locked: true, seq: updatedSeq });
 };
