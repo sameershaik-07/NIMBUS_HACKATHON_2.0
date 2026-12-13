@@ -191,62 +191,6 @@
   text-underline-offset: 3px;
 }
 
-/* --------------------------------------------------------------- demo ribbon */
-.demo-dock {
-  position: relative;
-  z-index: 30;
-}
-
-.demo-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px clamp(16px, 4vw, 32px);
-  border-bottom: 1.5px solid var(--gold-deep);
-  background: var(--gold-wash);
-  color: #5b3d05;
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.demo-bar-icon {
-  display: inline-flex;
-  flex: none;
-}
-
-.demo-bar-text {
-  flex: 1;
-}
-
-.demo-bar-text strong {
-  font-weight: 800;
-}
-
-.demo-bar-btn {
-  flex: none;
-  min-height: 36px;
-  padding: 6px 12px;
-  border-width: 1.5px;
-  font-size: 12px;
-  box-shadow: none;
-}
-
-.mode-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 3px 9px;
-  border: 1.5px solid var(--gold-deep);
-  border-radius: var(--pill);
-  background: var(--gold-wash);
-  color: #6b4706;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-}
-
 /* --------------------------------------------------------------- page chrome */
 .page-header {
   display: flex;
@@ -309,10 +253,6 @@
 .connection-polling .connection-dot {
   background: var(--gold-deep);
   box-shadow: 0 0 0 3px var(--gold-wash);
-}
-
-.connection-demo .connection-dot {
-  background: var(--purple);
 }
 
 .flow-page {
@@ -2318,34 +2258,6 @@
   font-size: 12px;
 }
 
-.admin-login-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 20px 0 14px;
-  color: var(--ink-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.admin-login-divider::before,
-.admin-login-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
-
-.admin-login-note {
-  margin: 12px 0 0;
-  color: var(--ink-muted);
-  font-size: 11px;
-  line-height: 1.5;
-  text-align: center;
-}
-
 .auth-text-button {
   display: block;
   margin: 12px auto 0;
@@ -3004,17 +2916,6 @@
   color: var(--arena-muted);
 }
 
-.admin-arena-page .mode-chip {
-  border-color: var(--gold-deep);
-}
-
-.admin-arena-page .demo-bar {
-  max-width: var(--max-admin);
-  margin-inline: auto;
-  border: 1px solid var(--gold-deep);
-  border-radius: var(--r-sm);
-}
-
 .admin-arena-page .form-error {
   color: #ffb3b7;
   background: rgb(195 58 67 / 16%);
@@ -3441,15 +3342,6 @@
 
 .lobby-panel > .notice {
   margin: 0 20px 16px;
-}
-
-.demo-players-btn {
-  margin-top: 10px;
-  width: 100%;
-  border-color: var(--gold);
-  background: var(--gold-wash);
-  color: #5b3d05;
-  box-shadow: none;
 }
 
 .arena-tug-panel {
@@ -4708,15 +4600,6 @@
   .page-mode,
   .connection-chip {
     display: none;
-  }
-
-  .demo-bar {
-    flex-wrap: wrap;
-    font-size: 12px;
-  }
-
-  .demo-bar-btn {
-    width: 100%;
   }
 
   .join-card-side {
