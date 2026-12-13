@@ -22,9 +22,13 @@ export function isHttpConfigured(): boolean {
   return HTTP_BASE.length > 0;
 }
 
-/** Both the socket URL and a non-empty subscribe key are required. */
+/**
+ * Endpoints only. Authorisation is per channel: the API key subscribes to
+ * /play/*, a Cognito JWT subscribes to /admin/*. Requiring the *player* key
+ * here would disable the admin socket whenever it is rotated or absent.
+ */
 export function isRealtimeConfigured(): boolean {
-  return EVENT_HTTP.length > 0 && EVENT_REALTIME.length > 0 && EVENT_API_KEY.length > 0;
+  return EVENT_HTTP.length > 0 && EVENT_REALTIME.length > 0;
 }
 
 export function isCognitoConfigured(): boolean {
