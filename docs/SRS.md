@@ -239,7 +239,7 @@ animation are admin-only; the play channel receives winner text only, no scores)
 | 500 players × 10 questions | 0 lost events, 0 duplicate scores |
 | refresh → playable | < 2 s |
 
-Method: `scripts/load_test.py` joins cumulative waves into one lobby (one stable `deviceId` per bot, `x-device-id` on `/state`+`/submit`), waits for admin Start, then measures one answer burst. It uses a bounded worker pool and does not measure WebSocket delivery, duplicate-submit retries, or a full 10-question game. On 2026-12-09, a controlled one-player live flow passed all HTTP handlers and the scheduler-lock target. One warm submit took 869 ms client-side and one warm API integration sample was 403 ms; eight warm state reads had 468 ms median and 787 ms p95 client-side. Cold submit took 1.956 s client-side; observed Lambda init durations ranged roughly 315–684 ms. A 10-player run with 8 workers accepted all 10 answers but had submit p50 1,319 ms and p95 1,655 ms. A 100-player join wave with 25 workers reached only 72 joins because the AWS account's regional Lambda concurrency quota is 10; API Gateway returned 503 and CloudWatch recorded throttles. A request to raise the quota to 1,000 is open with AWS. These are diagnostic samples from the agent host, not a 500-player SLO run or Indian mobile-network measurement. The p95 submit target is not met; 100–500 player and publish-to-receive tests must be repeated after the quota is raised. Provisioned concurrency remains disabled because it adds continuous cost; the $1 budget and the six CloudWatch alarms now notify the `NotificationEmail` SNS topic once the owner sets a real inbox. The player screen retries `/lock-public` with backoff until the snapshot shows the lock; Scheduler remains the no-client fallback.
+Method: `scripts/load_test.py` joins cumulative waves into one lobby (one stable `deviceId` per bot, `x-device-id` on `/state`+`/submit`), waits for admin Start, then measures one answer burst. It uses a bounded worker pool and does not measure WebSocket delivery, duplicate-submit retries, or a full 10-question game. On 2026-12-09, a controlled one-player live flow passed all HTTP handlers and the scheduler-lock target. One warm submit took 869 ms client-side and one warm API integration sample was 403 ms; eight warm state reads had 468 ms median and 787 ms p95 client-side. Cold submit took 1.956 s client-side; observed Lambda init durations ranged roughly 315–684 ms. A 10-player run with 8 workers accepted all 10 answers but had submit p50 1,319 ms and p95 1,655 ms. A 100-player join wave with 25 workers reached only 72 joins because the AWS account's regional Lambda concurrency quota was 10; API Gateway returned 503 and CloudWatch recorded throttles. On 2026-12-14 the quota was verified as 1,000 (`L-B99A9384 Value 1000.0`, ap-south-1), so 500-bursts no longer 503: `TJ8HBC` quiz 50/50 joined+accepted p50 1,712 ms p95 2,505 ms; `2MX833` quiz 100→300→500 joins 500/500, burst 496/500 (2×409 + 2×500) p50 929 ms p95 2,810 ms; `9MVQ8Y` quiz 50→500 joins 500/500 (1×409 join race retried), burst 498/500 (2×409) p50 902 ms p95 2,444 ms; tug `4K85Y2` 10/10 (5v5 cap) state+submit 10/10 p50 685 ms p95 771 ms (blind `A`, all `correct:false`, rope publish not exercised). Lambda `Errors` and `Throttles` stayed 0; submit `Duration` p50 ~328 ms / Max ~1,256 ms vs client ~900–1,700 ms (gap = API-GW + agent-host→Mumbai network + 500-way cold start + `TransactWrite A#+P#+META` + `Get Q#` + `allocateSeq` + publish). The 409s are `submitQuiz:316 "could not be saved; please retry"` after 6 transact retries on hot `META` (`ADD answeredThisQuestion`); the script does not retry submits, real phones retry once and land. These are diagnostic samples from the agent host, not Indian mobile-network measurement. The p95 submit target is not met; publish-to-receive still unmeasured. Provisioned concurrency remains disabled because it adds continuous cost; the $1 budget and the six CloudWatch alarms now notify the `NotificationEmail` SNS topic once the owner sets a real inbox. The player screen retries `/lock-public` with backoff until the snapshot shows the lock; Scheduler remains the no-client fallback.
 
 ---
 
@@ -255,25 +255,25 @@ Method: `scripts/load_test.py` joins cumulative waves into one lobby (one stable
 
 ---
 
-## 12. Cost model (verified against current AWS pricing pages)
+## 12. Cost model (verified 2026-12-14 via Price List API, ap-south-1)
 
-Assumes 200 students, 10 matches/month (~50 k WebSocket events, ~12 k conn-min — event scale):
+Assumes 200 students, 10 matches/month (2,000 player-sessions, ~24k HTTP req, ~50 k Event ops, ~12 k conn-min):
 
-| Service | Basis | /month |
-|---|---|---|
-| AppSync Events | $1.00/M ops (5 KB chunks) + $0.08/M conn-min | ~$0.03/event |
-| API Gateway HTTP | $1.00/M requests | ~$0.02 |
-| Lambda arm64 | 1M req + 400k GB-s always free | $0.00 |
-| DynamoDB on-demand | ~$0.625/M writes, ~$0.125/M reads (India ≈ +10–15%) | ~$0.02 |
-| EventBridge Scheduler | 14M invocations/mo free | $0.00 |
-| Cognito | 10,000 MAU free (Lite/Essentials) | $0.00 |
-| S3 + CloudFront | ~$0.085–0.11/GB egress | ~$0.03 |
-| CloudWatch Logs | 5 GB/mo free, 7-day retention | $0.00 |
+| Service | What we use | Price Mumbai | Use/month | /month |
+|---|---|---|---|---|
+| AppSync Events | Live push (`QUESTION_PUSHED`, `ROPE_UPDATE`, `LEADERBOARD`). 5 KB = 1 op | $1.00/M ops + $0.08/M conn-min (verified `APS3-EventAPI-Operation $0.000001`) | 50k ops + 12k min | ~$0.051 |
+| API Gateway HTTP | `POST /join /submit /lock /start`, `GET /state`. Throttle 1000 r/s, 2000 burst | $1.00/M requests | 24k req | ~$0.024 |
+| Lambda arm64 256 MB | 11 fns, ~300 ms avg → 0.077 GB-s each. 1M req + 400k GB-s always free | $0.20/M + $0.00001667/GB-s | 24k req, ~1.8k GB-s | $0.00 |
+| DynamoDB on-demand | 1 table `GAME#`. `Transact: Put A# + Update P# + Update META`. No scans/GSI | ~$1.25/M writes, ~$0.25/M reads (Mumbai +10%) | ~36k writes, ~20k reads | ~$0.02–0.05 |
+| EventBridge Scheduler | 1 one-shot per question, auto-delete, DLQ | 14M invocations/mo free | ~100 schedules | $0.00 |
+| Cognito | Admins only (students need no login) | 10,000 MAU free (Lite/Essentials) | ~5 users | $0.00 |
+| S3 + CloudFront | Site bucket (OAC private) + `SiteCDN PriceClass_200`, Compress, 60 s error-TTL | $0.023/GB store + $0.085–0.11/GB egress | ~10 MB store + <1 GB egress (cached) | ~$0.03–0.08 |
+| CloudWatch Logs | `/nimbus/*` 7-day retention + API access logs | 5 GB/mo free | <1 GB | $0.00 |
 
-**≈ $0.05–0.15 per event-month, $0.00 idle.** Corrections to earlier drafts: the AppSync Events free tier
+**≈ $0.10–0.21 per event-month, $0.00 idle (only ~$0.0002 S3 store).** 500 students ×10 ≈ $0.38/mo; 1,000×10 ≈ $0.68/mo — linear, no step cost. Live check 2026-12-14: quota `L-B99A9384=1000`, `Errors 0`, `Throttles 0` during 500-bursts. Corrections to earlier drafts: the AppSync Events free tier
 (250K ops + 600K conn-min) **expires after 12 months** and post-Jul-2025 accounts get **≤$200 credits** instead;
 DynamoDB's 25 RCU/WCU free tier is **provisioned-mode only** (on-demand is billed); Cognito free tier is
-**10,000 MAU, not 50,000**; Amplify is plan-based with delivery **pause** at allowance (hence S3+CloudFront).
+**10,000 MAU, not 50,000**; Amplify is plan-based with delivery **pause** at allowance (hence S3+CloudFront). Provisioned concurrency stays OFF — it would trade $0 idle for ~200 ms.
 
 ---
 
