@@ -433,17 +433,18 @@ npm run typecheck && npm test && npm run build
 
 Host sign-in needs a real Cognito admin (CLI-provisioned); there is no offline or demo mode.
 
-## Cost (model — re-verify before demo)
+## Cost (model — verified 2026-12-14, ap-south-1)
 
 | Service | Basis | /event-month |
 |---|---|---|
-| AppSync Events | $1.00/M ops + $0.08/M conn-min | ~$0.03 |
-| API Gateway HTTP | $1.00/M requests | ~$0.02 |
-| Lambda arm64 | free tier covers this scale | $0.00 |
-| DynamoDB on-demand | writes + reads, India +10–15% | ~$0.02 |
-| EventBridge Scheduler / Cognito / S3+CF / Logs | free tier + ~$0.03 egress | ~$0.03 |
+| AppSync Events | $1.00/M ops + $0.08/M conn-min (50k ops + 12k min) | ~$0.051 |
+| API Gateway HTTP | $1.00/M requests (24k req) | ~$0.024 |
+| Lambda arm64 | 1M req + 400k GB-s free, ~1.8k GB-s used | $0.00 |
+| DynamoDB on-demand | ~36k writes + ~20k reads | ~$0.02–0.05 |
+| EventBridge Scheduler / Cognito / Logs | free tiers | $0.00 |
+| S3 + CloudFront | <1 GB egress, cached | ~$0.03–0.08 |
 
-**≈ $0.05–0.15/event-month, $0 idle.** Full model + corrections in `docs/SRS.md` §12.
+**≈ $0.10–0.21/event-month, $0 idle.** Full model + traps + scale (500→$0.38, 1000→$0.68) in `docs/SRS.md` §12.
 
 ## HTTP API
 
