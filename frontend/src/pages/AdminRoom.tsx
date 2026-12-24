@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Check, Copy, Crown, ExternalLink, Users } from "lucide-react";
+import { Crown, ExternalLink, Users } from "lucide-react";
 import type { AdminEvent } from "../../../shared/types";
 import { PageHeader } from "../components/site/PageHeader";
 import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, TeamAvatar } from "../components/art/Characters";
 import { LobbyPanel } from "../components/admin/LobbyPanel";
+import { HostCaptureBar } from "../components/admin/HostCaptureBar";
 import { QuizBoard } from "../components/admin/QuizBoard";
 import { ControlsBar } from "../components/admin/ControlsBar";
 import { TugArena } from "../components/admin/TugArena";
@@ -23,20 +24,25 @@ export function AdminRoom() {
   const code = roomCode.toUpperCase();
   const nav = useNavigate();
   const [jwt, setJwt] = useState(() => loadAdminJwt() ?? "");
+  const [hostSessionReady, setHostSessionReady] = useState(false);
   const { snap, err, refresh } = useAdminSnapshot(code);
   const [busy, setBusy] = useState("");
   const [actErr, setActErr] = useState("");
   const [rope, setRope] = useState({ a: 0, b: 0, offset: 0, scorer: "", scorerTeam: undefined as "A" | "B" | undefined });
   const [winnerEvent, setWinnerEvent] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
     const refresh = async () => {
       const token = await getValidAdminJwt();
       if (!active) return;
-      if (!token) nav("/admin", { replace: true });
-      else setJwt(token);
+      if (!token) {
+        setHostSessionReady(false);
+        nav("/admin", { replace: true });
+      } else {
+        setJwt(token);
+        setHostSessionReady(true);
+      }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 60_000);
@@ -46,8 +52,13 @@ export function AdminRoom() {
   useEffect(() => {
     const onSessionChange = (event: Event) => {
       const token = (event as CustomEvent<string | null>).detail;
-      if (!token) nav("/admin", { replace: true });
-      else setJwt(token);
+      if (!token) {
+        setHostSessionReady(false);
+        nav("/admin", { replace: true });
+      } else {
+        setJwt(token);
+        setHostSessionReady(true);
+      }
     };
     window.addEventListener("nimbus:admin-session", onSessionChange);
     return () => window.removeEventListener("nimbus:admin-session", onSessionChange);
@@ -119,22 +130,6 @@ export function AdminRoom() {
       setActErr(error instanceof Error ? error.message : `${label} failed.`);
     } finally {
       setBusy("");
-    }
-  }
-
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-  }, []);
-
-  async function copyLink(joinUrl: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(joinUrl);
-      setCopied(true);
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* the URL is shown below */
     }
   }
 
@@ -227,15 +222,13 @@ export function AdminRoom() {
           </div>
         </div>
         <div className="arena-head-actions">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copyLink(joinUrl)}>
-            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-            {copied ? "Copied" : "Copy join link"}
-          </button>
           <a className="btn btn-sm" href={joinUrl} target="_blank" rel="noreferrer">
             Open player view <ExternalLink size={14} aria-hidden="true" />
           </a>
         </div>
       </header>
+
+      {hostSessionReady && jwt && <HostCaptureBar roomCode={code} />}
 
       {(err || actErr) && (
         <div className="notice notice-error" role="alert">

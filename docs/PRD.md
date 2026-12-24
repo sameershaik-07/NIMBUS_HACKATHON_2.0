@@ -23,12 +23,13 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 - No cross-game tournaments, persistent seasons, or global leaderboards. Each game room is self-contained and auto-expires after 24 h (DynamoDB TTL).
 - No in-game chat, voice, or video.
 - No offline play. A network connection is required; refresh/reconnect resumes, offline answering does not.
+- No DRM or OS-level capture blocking. Copy/selection friction, trace watermarks, print blocking, and the hidden-tab shield are best-effort browser deterrence only; OS screenshots, external screen recorders, and DevTools cannot be blocked by a web app.
 
 ## 3. Personas & access control
 
 | Persona | Device | Auth | Can do |
 |---|---|---|---|
-| **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito username/password (admin-only user pool, CLI-provisioned); verified email password recovery | Create rooms, upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen |
+| **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito username/password (admin-only user pool, CLI-provisioned); verified email password recovery | Create rooms, upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen, and use host-only Capture PNG / Record screen controls |
 | **Student Player** | Personal smartphone browser (Chrome Android / Safari iOS, 4G/5G/Wi-Fi) | None — joins via QR/link + nickname; receives a secret `playerToken` in `localStorage` and mints a stable device id that pins the seat to that phone | Join a team (Tug) or the solo field (Quiz), answer questions with large touch targets, resume after refresh/drop |
 
 ## 4. Core user journeys
@@ -92,6 +93,15 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-203 | Speed scoring: wrong/timeout = 0; correct = `500 + max(0, round(T − elapsedSec))` where `elapsedMs` is measured from API Gateway arrival time | 60 s timer: 6 s → 554 pts; 54 s → 506 pts (spec examples reproduce exactly); cold starts cannot distort scores |
 | FR-204 | Cumulative leaderboard ranked by total score DESC, tie-break by total answer time ASC; shows rank, name, score, total time | Forced score tie → faster player ranks higher; each missed question adds `T×1000` ms to derived ranking time without a per-player timeout write |
 | FR-205 | Leaderboard event capped at top 50 (240 KB event limit); full list available over HTTP | 500-player leaderboard event stays under limit; admin screen can still show full list via `GET /games/{id}` |
+
+### 5.4 Content protection & host capture (best-effort UI)
+
+| ID | Requirement | Acceptance criteria |
+|---|---|---|
+| FR-301 | Copy/cut deterrence on every route, for players and host | `copy`/`cut` events and Ctrl/Cmd+C/X are blocked, including from inputs; page text is not selectable; context menu and drag are blocked outside editable targets; inputs, textareas, and contenteditable fields remain typeable, selectable for editing, and pasteable; host copy-link buttons are removed while QR + visible join URL remain |
+| FR-302 | Player/public traceability overlays | Player and public routes show a tiled, non-interactive watermark (`PLAYER/GUEST · room code · compact nickname · tab session code · local HH:MM`), block printing, and show a privacy shield while the tab is hidden; host routes `/admin*` keep clean capture frames with no watermark, print block, or privacy shield |
+| FR-303 | Host-only capture and recording | Capture PNG and Record screen render only after a validated admin session; native screen picker captures a PNG or records via `MediaRecorder` with VP9/VP8/WebM→MP4 fallback; downloads use timestamped room-scoped filenames; tracks stop and object URLs revoke on completion/unmount; unsupported, cancelled, and failed captures show inline plain-language messages |
+| FR-304 | Honest protection boundary | No backend, AWS, or shared-contract changes; browser screenshots/recording remain possible outside the app and the UI does not claim DRM or OS-level enforcement |
 
 ## 6. Evaluation rubric traceability
 
