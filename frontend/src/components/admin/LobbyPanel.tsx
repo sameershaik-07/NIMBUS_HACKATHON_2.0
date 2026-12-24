@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, Copy, QrCode, Users } from "lucide-react";
+import { QrCode, Users } from "lucide-react";
 import type { GameType } from "../../../../shared/types";
 import { TEAMS, Character, TeamAvatar } from "../art/Characters";
 
@@ -27,24 +26,6 @@ export function LobbyPanel({
   status,
   players = [],
 }: Props) {
-  const [copied, setCopied] = useState(false);
-
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (copyTimer.current) clearTimeout(copyTimer.current);
-  }, []);
-
-  async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(joinUrl);
-      setCopied(true);
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* the URL stays visible below as a fallback */
-    }
-  }
-
   return (
     <section className="lobby-panel">
       <div className="lobby-main">
@@ -54,10 +35,6 @@ export function LobbyPanel({
             {code}
           </div>
           <p className="lobby-url">{joinUrl}</p>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copy()}>
-            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-            {copied ? "Link copied" : "Copy join link"}
-          </button>
         </div>
         <div className="lobby-qr">
           <QRCodeSVG

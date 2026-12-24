@@ -1,0 +1,235 @@
+/* Content protection & host capture surface.
+   Copy/selection guards and overlays are best-effort UI friction only; they do
+   not stop OS screenshots, screen recorders, or browser DevTools. Trace
+   watermark, print block, and privacy shield apply only to protected
+   player/public surfaces; host routes keep clean capture frames. */
+
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+[contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+img,
+svg,
+a {
+  -webkit-user-drag: none;
+}
+
+/* ----------------------------------------------------------- trace watermark */
+.nimbus-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  padding: 2vh 2vw;
+  overflow: hidden;
+  color: rgb(255 255 255 / 16%);
+  font-family: var(--font-body);
+  font-size: clamp(9px, 0.86vw, 12px);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  mix-blend-mode: difference;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.nimbus-watermark span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+  transform: rotate(-24deg);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* -------------------------------------------------------------- privacy shield */
+.nimbus-privacy-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: var(--arena);
+  color: var(--arena-ink);
+  text-align: center;
+}
+
+.nimbus-shield-mark {
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: clamp(15px, 2vw, 20px);
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+.nimbus-privacy-shield strong {
+  color: var(--arena-ink);
+  font-family: var(--font-display);
+  font-size: clamp(32px, 5vw, 54px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.nimbus-privacy-shield > span:last-child {
+  max-width: 38ch;
+  color: var(--arena-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- host capture */
+.host-capture-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  max-width: var(--max-admin);
+  margin: 0 auto 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--paper-raised);
+  box-shadow: 0 2px 0 rgb(37 28 66 / 5%);
+}
+
+.host-capture-copy {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.host-capture-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--purple-deep);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.host-capture-hint {
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.host-capture-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.host-capture-button.btn {
+  min-height: 48px;
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+
+.host-capture-button.btn-secondary {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.host-capture-button.btn-secondary:hover:not(:disabled) {
+  border-color: var(--purple);
+  background: var(--purple-wash);
+  color: var(--purple-deep);
+}
+
+.host-capture-button.is-recording {
+  border-color: var(--red-deep);
+  background: var(--red);
+  color: #fff9f0;
+}
+
+.host-capture-button.is-recording:hover:not(:disabled) {
+  background: var(--red-deep);
+  color: #fff9f0;
+}
+
+.host-capture-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--red-deep);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* ------------------------------------------------------------------ responsive */
+@media (max-width: 640px) {
+  .nimbus-watermark {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+    padding: 1vh 1vw;
+    font-size: 9px;
+  }
+
+  .nimbus-watermark span {
+    transform: rotate(-32deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .host-capture-bar {
+    padding: 12px;
+  }
+
+  .host-capture-actions {
+    width: 100%;
+  }
+
+  .host-capture-actions .btn {
+    flex: 1 1 150px;
+  }
+}
+
+/* ---------------------------------------------------------------------- print */
+@media print {
+  html.nimbus-no-print,
+  html.nimbus-no-print body {
+    background: #fff !important;
+  }
+
+  html.nimbus-no-print #root {
+    display: none !important;
+  }
+
+  html.nimbus-no-print body::after {
+    display: block;
+    padding: 32px;
+    color: #251c42;
+    font-family: system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    content: "Printing is disabled for this session.";
+  }
+}
