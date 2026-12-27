@@ -24,13 +24,14 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 - No in-game chat, voice, or video.
 - No offline play. A network connection is required; refresh/reconnect resumes, offline answering does not.
 - No DRM or OS-level capture blocking. Copy/selection friction, trace watermarks, print blocking, and the hidden-tab shield are best-effort browser deterrence only; OS screenshots, external screen recorders, and DevTools cannot be blocked by a web app.
+- No OS-level kiosk or device-lock mode. Live Quiz fullscreen enforcement uses the browser Fullscreen API; browsers without it (for example iPhone Safari) are governed per room by the host (`ALLOW` or `BLOCK`).
 
 ## 3. Personas & access control
 
 | Persona | Device | Auth | Can do |
 |---|---|---|---|
-| **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito username/password (admin-only user pool, CLI-provisioned); verified email password recovery | Create rooms, upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen, and use host-only Capture PNG / Record screen controls |
-| **Student Player** | Personal smartphone browser (Chrome Android / Safari iOS, 4G/5G/Wi-Fi) | None — joins via QR/link + nickname; receives a secret `playerToken` in `localStorage` and mints a stable device id that pins the seat to that phone | Join a team (Tug) or the solo field (Quiz), answer questions with large touch targets, resume after refresh/drop |
+| **Event Admin (host)** | Laptop → auditorium projector (desktop 16:9) | Required: AWS Cognito username/password (admin-only user pool, CLI-provisioned); verified email password recovery | Create rooms (including the Live Quiz unsupported-browser policy), upload question banks, show join QR/link, start/lock/advance/finish games, watch rope + leaderboard on the big screen, and use host-only Capture PNG / Record screen controls |
+| **Student Player** | Personal smartphone browser (Chrome Android / Safari iOS, 4G/5G/Wi-Fi) | None — joins via QR/link + nickname; receives a secret `playerToken` in `localStorage` and mints a stable device id that pins the seat to that phone | Join a team (Tug) or the solo field (Quiz, in fullscreen), answer questions with large touch targets, resume after refresh/drop, re-enter fullscreen after a refresh |
 
 ## 4. Core user journeys
 
@@ -47,18 +48,20 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 5. When all players finish (or admin force-finishes), the rope-crossing animation + winner banner play on the admin screen only; player phones show their personal win/lose art + result text, never the rope.
 
 ### J2 — Admin runs a Live Quiz round
-1. Admin logs in → creates a Quiz room with a time limit (60 s / 120 s) → uploads bank → shows QR.
-2. Students scan + enter nicknames (no teams).
+1. Admin logs in → creates a Quiz room with a time limit (60 s / 120 s) and chooses whether phones without the Fullscreen API may join (`ALLOW`, default) or are blocked (`BLOCK`) → uploads bank → shows QR.
+2. Students scan + enter nicknames (no teams). Joining opens fullscreen; a blocked unsupported browser sees a clear "use Chrome, Edge or Firefox" message instead of a seat.
 3. Admin clicks **Start** → Q1 broadcasts to every phone with a synced countdown.
-4. Players answer once before the timer ends. Admin sees `Answered: n / total` live.
-5. Server locks the question when everyone answered **or** the timer expires → leaderboard updates → admin clicks **Next** → repeat → final podium.
+4. Players answer once before the timer ends while staying in fullscreen. Admin sees `Answered: n / total` live.
+5. Server locks the question when everyone answered **or** the timer expires → live leaderboard updates (players with 3 fullscreen warnings are left off) → admin clicks **Next** → repeat → final podium.
+6. Once the server marks the room `FINISHED`, fullscreen warnings stop counting; the player stays in fullscreen through the finale until they leave the Play screen. Players who used all 3 warnings see a "Not listed in the results" finale instead of a win/loss card.
 
 ### J3 — Player joins and plays (both games)
-1. Scan QR / open link → enter nickname (+ team for Tug) → land on lobby/waiting screen. A nickname already taken in the room returns `409` — pick another name.
+1. Scan QR / open link → enter nickname (+ team for Tug) → land on lobby/waiting screen. A nickname already taken in the room returns `409` — pick another name. Live Quiz requests fullscreen inside the Join tap; if the browser denies it, no seat is created.
 2. Game starts automatically on their phone (via real-time event).
 3. Answer with ≥48 px touch targets. Double-taps are safe (idempotent scoring).
-4. Refresh or lose 4G mid-game → reopen link → resume exactly where they left off (token in `localStorage` + `GET /state` snapshot + `seq`-ordered events). Rejoining from the same phone resumes the same seat (`resumed:true`, no extra headcount); opening the seat from a different phone is rejected with a "rejoin from the phone that took the seat" message.
-5. If the room is unreachable, the player gets a **Try again** card (in-place retry) instead of a dead end; the seat survives in `localStorage`.
+4. Refresh or lose 4G mid-game → reopen link → resume exactly where they left off (token in `localStorage` + `GET /state` snapshot + `seq`-ordered events). Rejoining from the same phone resumes the same seat (`resumed:true`, no extra headcount); opening the seat from a different phone is rejected with a "rejoin from the phone that took the seat" message. On a Live Quiz, a refresh/rejoin that is not fullscreen shows an **Enter fullscreen** gate before quiz content and consumes no warning; only an explicit exit while the room is live counts.
+5. Leaving fullscreen or hiding the tab/app during a live Live Quiz shows a blocking "Return to fullscreen" overlay (question content stays hidden) and consumes one of 3 warnings; the paired events coalesce into one warning. The third warning marks the player excluded from all results while still letting them watch and answer unranked.
+6. If the room is unreachable, the player gets a **Try again** card (in-place retry) instead of a dead end; the seat survives in `localStorage`.
 
 ## 5. Functional requirements
 
@@ -93,6 +96,9 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-203 | Speed scoring: wrong/timeout = 0; correct = `500 + max(0, round(T − elapsedSec))` where `elapsedMs` is measured from API Gateway arrival time | 60 s timer: 6 s → 554 pts; 54 s → 506 pts (spec examples reproduce exactly); cold starts cannot distort scores |
 | FR-204 | Cumulative leaderboard ranked by total score DESC, tie-break by total answer time ASC; shows rank, name, score, total time | Forced score tie → faster player ranks higher; each missed question adds `T×1000` ms to derived ranking time without a per-player timeout write |
 | FR-205 | Leaderboard event capped at top 50 (240 KB event limit); full list available over HTTP | 500-player leaderboard event stays under limit; admin screen can still show full list via `GET /games/{id}` |
+| FR-206 | Live Quiz fullscreen enforcement: join requests fullscreen from the user gesture and keeps it through the finale; leaving fullscreen hides quiz content behind a blocking overlay with **Return to fullscreen** | Join cannot create a seat if fullscreen is denied; explicit exits during `LOBBY`/`ACTIVE`/`QUESTION_RESULTS` show the overlay and hide lobby/question/results content; a paired `fullscreenchange` + hidden `visibilitychange` counts as one warning; after refresh/rejoin without fullscreen an **Enter fullscreen** gate appears with no warning consumed; warnings stop once the status is `FINISHED`, fullscreen remains until leaving Play, and leaving Play releases fullscreen without counting; Tug of War is unchanged |
+| FR-207 | Live Quiz warning limit and exclusion: 3 persisted fullscreen warnings remove the player from every result | Warnings are stored on the player row through an idempotent `eventId` endpoint; the player snapshot reports `fullscreenWarnings`, `excludedFromResults`, and `unsupportedBrowserPolicy`; players with ≥3 warnings are omitted from the live admin leaderboard, admin snapshot, final `GAME_OVER` leaderboard, and player `finale` winner text; if all players are excluded the winner text is `Game over`; an excluded player can still watch and answer but never appears ranked |
+| FR-208 | Host-selectable policy for browsers without the Fullscreen API, chosen per Live Quiz room at creation | `unsupportedBrowserPolicy: "ALLOW"` (default) admits unsupported browsers without fullscreen enforcement and shows an explanatory note; `"BLOCK"` rejects joins reporting `supportsFullscreen:false` with `409` and disables Join in the UI; the policy is returned by room info and snapshots; Tug rooms always treat it as `ALLOW` |
 
 ### 5.4 Content protection & host capture (best-effort UI)
 
@@ -101,7 +107,7 @@ It exists so the AWS Student Builder Group can reuse it for campus workshops and
 | FR-301 | Copy/cut deterrence on every route, for players and host | `copy`/`cut` events and Ctrl/Cmd+C/X are blocked, including from inputs; page text is not selectable; context menu and drag are blocked outside editable targets; inputs, textareas, and contenteditable fields remain typeable, selectable for editing, and pasteable; host copy-link buttons are removed while QR + visible join URL remain |
 | FR-302 | Player/public traceability overlays | Player and public routes show a tiled, non-interactive watermark (`PLAYER/GUEST · room code · compact nickname · tab session code · local HH:MM`), block printing, and show a privacy shield while the tab is hidden; host routes `/admin*` keep clean capture frames with no watermark, print block, or privacy shield |
 | FR-303 | Host-only capture and recording | Capture PNG and Record screen render only after a validated admin session; native screen picker captures a PNG or records via `MediaRecorder` with VP9/VP8/WebM→MP4 fallback; downloads use timestamped room-scoped filenames; tracks stop and object URLs revoke on completion/unmount; unsupported, cancelled, and failed captures show inline plain-language messages |
-| FR-304 | Honest protection boundary | No backend, AWS, or shared-contract changes; browser screenshots/recording remain possible outside the app and the UI does not claim DRM or OS-level enforcement |
+| FR-304 | Honest protection boundary | Content protection itself (FR-301–303) needs no backend, AWS, or shared-contract changes; browser screenshots/recording remain possible outside the app and the UI does not claim DRM or OS-level enforcement. Live Quiz fullscreen enforcement (FR-206–208) is likewise browser-level deterrence, not a kiosk or anti-cheat guarantee: a patched client could misreport fullscreen capability or skip events, while the server still enforces the 3-warning cap and result exclusion |
 
 ## 6. Evaluation rubric traceability
 

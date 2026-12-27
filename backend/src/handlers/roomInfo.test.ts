@@ -63,6 +63,7 @@ describe("public room info", () => {
       teamBCount: 2,
       teamCap: 5,
       joinable: true,
+      unsupportedBrowserPolicy: "ALLOW",
     });
     expect(JSON.stringify(body)).not.toContain("secret-admin-sub");
     expect(JSON.stringify(body)).not.toContain("questionIds");

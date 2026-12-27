@@ -67,6 +67,20 @@ export function QuizBoard({ snap, answered, total }: Props) {
         </details>
       )}
 
+      {snap.excludedPlayers.length > 0 && (
+        <p className="board-excluded" role="status">
+          <strong>{snap.excludedPlayers.length} not listed</strong>{" "}
+          (left fullscreen 3 times):{" "}
+          {snap.excludedPlayers
+            .slice(0, 12)
+            .map((player) => player.name)
+            .join(", ")}
+          {snap.excludedPlayers.length > 12
+            ? ` and ${snap.excludedPlayers.length - 12} more`
+            : ""}
+        </p>
+      )}
+
       <footer className="board-foot">
         <TeamAvatar team="A" size={30} />
         <span>{TEAMS.A.name} vs {TEAMS.B.name} — no scores shown on player phones.</span>

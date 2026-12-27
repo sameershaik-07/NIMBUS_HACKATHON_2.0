@@ -129,6 +129,78 @@ describe("getState player snapshot", () => {
     expect(snapshot.finale).toEqual({ winnerText: "Team A Wins! (20 pts)", winningTeam: "A" });
   });
 
+  it("includes fullscreen warning state and excludes disqualified winners from the finale", async () => {
+    store.getGame.mockResolvedValue({
+      ...BASE_GAME,
+      gameType: "LIVE_QUIZ",
+      status: "FINISHED",
+      currentQuestionIndex: 0,
+      questionCount: 1,
+      timeLimitSec: 60,
+      unsupportedBrowserPolicy: "BLOCK",
+    });
+    store.authPlayer.mockResolvedValue({
+      ...(await store.authPlayer()),
+      team: "SOLO",
+      score: 900,
+      answeredCount: 1,
+      fullscreenWarnings: 3,
+      order: ["q1"],
+    });
+    store.listPlayers.mockResolvedValue([
+      {
+        playerId: "p-1",
+        name: "player",
+        score: 900,
+        totalTimeMs: 1000,
+        answeredCount: 1,
+        fullscreenWarnings: 3,
+      },
+      {
+        playerId: "p-2",
+        name: "Neha",
+        score: 500,
+        totalTimeMs: 2000,
+        answeredCount: 1,
+        fullscreenWarnings: 1,
+      },
+    ]);
+    const snapshot = bodyOf(await run(event()));
+    expect(snapshot.fullscreenWarnings).toBe(3);
+    expect(snapshot.excludedFromResults).toBe(true);
+    expect(snapshot.unsupportedBrowserPolicy).toBe("BLOCK");
+    expect(snapshot.finale).toEqual({ winnerText: "Neha Wins! (500 pts)" });
+  });
+
+  it("falls back to Game over when every quiz player is excluded", async () => {
+    store.getGame.mockResolvedValue({
+      ...BASE_GAME,
+      gameType: "LIVE_QUIZ",
+      status: "FINISHED",
+      currentQuestionIndex: 0,
+      questionCount: 1,
+      timeLimitSec: 60,
+    });
+    store.authPlayer.mockResolvedValue({
+      ...(await store.authPlayer()),
+      team: "SOLO",
+      fullscreenWarnings: 3,
+      order: ["q1"],
+    });
+    store.listPlayers.mockResolvedValue([
+      {
+        playerId: "p-1",
+        name: "player",
+        score: 900,
+        totalTimeMs: 1000,
+        answeredCount: 1,
+        fullscreenWarnings: 3,
+      },
+    ]);
+    const snapshot = bodyOf(await run(event()));
+    expect(snapshot.finale).toEqual({ winnerText: "Game over" });
+  });
+
   it("forwards the device id to auth so the pinned seat loads", async () => {
     const pinned = {
       playerId: "p-1",

@@ -4,8 +4,8 @@ const fake = vi.hoisted(() => ({
   players: [] as { playerId: string; name: string; deviceId?: string }[],
   game: {
     gameId: "ABC234",
-    gameType: "TUG_OF_WAR",
-    status: "LOBBY",
+    gameType: "TUG_OF_WAR" as const,
+    status: "LOBBY" as const,
     adminSub: "admin-1",
     questionIds: ["q1", "q2"],
     questionCount: 2,
@@ -53,10 +53,16 @@ vi.mock("../lib/store.js", async (importOriginal) => {
 vi.mock("../lib/events.js", () => events);
 
 import { TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
-import { listPlayers } from "../lib/store.js";
+import { getGame, listPlayers } from "../lib/store.js";
 import { handler } from "./join.js";
 
-function joinEvent(args: { deviceId: string; nickname: string; team?: "A" | "B"; ip?: string | null }) {
+function joinEvent(args: {
+  deviceId: string;
+  nickname: string;
+  team?: "A" | "B";
+  ip?: string | null;
+  supportsFullscreen?: boolean;
+}) {
   const ip = args.ip === null ? undefined : (args.ip ?? "203.0.113.7");
   return {
     body: JSON.stringify({
@@ -64,6 +70,9 @@ function joinEvent(args: { deviceId: string; nickname: string; team?: "A" | "B";
       nickname: args.nickname,
       team: args.team ?? "A",
       deviceId: args.deviceId,
+      ...(typeof args.supportsFullscreen === "boolean"
+        ? { supportsFullscreen: args.supportsFullscreen }
+        : {}),
     }),
     headers: {},
     requestContext: {
@@ -90,6 +99,11 @@ describe("join single-session", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fake.players = [];
+    vi.mocked(getGame).mockImplementation(async () => ({
+      ...fake.game,
+      playerCount: fake.players.length,
+    }));
+    vi.mocked(listPlayers).mockImplementation(async () => fake.players.map((p) => ({ ...p })));
     ddb.send.mockImplementation(async (cmd: { input?: unknown }) => {
       const input = (cmd?.input ?? {}) as { TransactItems?: unknown[]; Key?: unknown; UpdateExpression?: string };
       if (Array.isArray(input.TransactItems)) {
@@ -240,5 +254,51 @@ describe("join single-session", () => {
       expect(statusOf(res)).toBe(201);
     }
     expect(fake.players).toHaveLength(50);
+  });
+
+  it("blocks unsupported browsers from BLOCK Live Quiz rooms", async () => {
+    vi.mocked(getGame).mockResolvedValueOnce({
+      ...fake.game,
+      gameType: "LIVE_QUIZ",
+      timeLimitSec: 60,
+      unsupportedBrowserPolicy: "BLOCK",
+    } as never);
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi", supportsFullscreen: false }));
+    expect(statusOf(res)).toBe(409);
+    expect(bodyOf(res).error).toContain("fullscreen support");
+    expect(fake.players).toHaveLength(0);
+  });
+
+  it("admits unsupported browsers to ALLOW Live Quiz rooms with fullscreen state in the snapshot", async () => {
+    vi.mocked(getGame).mockResolvedValue({
+      ...fake.game,
+      gameType: "LIVE_QUIZ",
+      timeLimitSec: 60,
+      unsupportedBrowserPolicy: "ALLOW",
+    } as never);
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi", supportsFullscreen: false }));
+    expect(statusOf(res)).toBe(201);
+    const snapshot = bodyOf(res).snapshot as Record<string, unknown>;
+    expect(snapshot.fullscreenWarnings).toBe(0);
+    expect(snapshot.excludedFromResults).toBe(false);
+    expect(snapshot.unsupportedBrowserPolicy).toBe("ALLOW");
+
+    const blockRes = await (async () => {
+      vi.mocked(getGame).mockResolvedValue({
+        ...fake.game,
+        gameType: "LIVE_QUIZ",
+        timeLimitSec: 60,
+        unsupportedBrowserPolicy: "BLOCK",
+      } as never);
+      return run(joinEvent({ deviceId: "device-0002", nickname: "Neha", supportsFullscreen: true }));
+    })();
+    expect(statusOf(blockRes)).toBe(201);
+    expect((bodyOf(blockRes).snapshot as Record<string, unknown>).unsupportedBrowserPolicy).toBe("BLOCK");
+  });
+
+  it("keeps Tug of War admission unaffected by the unsupported-browser policy", async () => {
+    const res = await run(joinEvent({ deviceId: "device-0001", nickname: "Ravi", supportsFullscreen: false }));
+    expect(statusOf(res)).toBe(201);
+    expect((bodyOf(res).snapshot as Record<string, unknown>).unsupportedBrowserPolicy).toBe("ALLOW");
   });
 });

@@ -4,6 +4,7 @@ import {
   quizQuestionsPresented,
   rankPlayers,
   rankQuizPlayers,
+  isExcludedFromResults,
   ropeOffset,
   type AdminSnapshot,
   type LeaderboardEntry,
@@ -33,13 +34,20 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     totalTimeMs: number;
     answeredCount: number;
     finished: boolean;
-  }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount, finished");
+    fullscreenWarnings?: number;
+  }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount, finished, fullscreenWarnings");
 
   const questionsPresented = quizQuestionsPresented(game.status, game.currentQuestionIndex);
   const leaderboard: LeaderboardEntry[] =
     game.gameType === "LIVE_QUIZ"
       ? rankQuizPlayers(rows, questionsPresented, game.timeLimitSec ?? 60)
       : rankPlayers(rows);
+  const excludedPlayers =
+    game.gameType === "LIVE_QUIZ"
+      ? rows
+          .filter((row) => isExcludedFromResults(row.fullscreenWarnings))
+          .map((row) => ({ playerId: row.playerId, name: row.name }))
+      : [];
   // Current question for the admin header, WITH the answer key (admin-only).
   let currentQ: AdminSnapshot["currentQuestion"];
   if (game.currentQuestionIndex >= 0 && game.currentQuestionIndex < game.questionIds.length) {
@@ -70,6 +78,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     teamB: { count: game.teamBCount, score: game.teamBScore, totalTimeMs: game.teamBTimeMs },
     ropeOffset: game.gameType === "TUG_OF_WAR" ? ropeOffset(game.teamAScore, game.teamBScore, game.pointsPerQuestion) : 0,
     leaderboard,
+    excludedPlayers,
+    unsupportedBrowserPolicy: game.unsupportedBrowserPolicy ?? "ALLOW",
     seq: game.seq,
     ...(game.questionDeadlineAt ? { questionDeadlineAt: game.questionDeadlineAt } : {}),
     ...(currentQ ? { currentQuestion: currentQ } : {}),

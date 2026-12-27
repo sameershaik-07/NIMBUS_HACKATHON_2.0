@@ -11,8 +11,9 @@ Companion docs: `docs/PRD.md` (what), `AGENTS.md` (+ `backend/`, `frontend/`) (h
 
 ```
  PLAYERS (mobile)                         ADMIN (laptop → projector)
-  • POST /join, /submit, /lock-public       • Cognito login (JWT)
-  • GET  /state (resume)                   • POST /games /start /next /lock /finish
+  • POST /join, /submit, /lock-public,      • Cognito login (JWT)
+    /fullscreen-warning                    • POST /games /start /next /lock /finish
+  • GET  /state (resume)
   • WSS sub /play/{id}  (API key)          • WSS sub /admin/{id} (Cognito)
         │                    │                        │                    │
         ▼                    ▼                        ▼                    ▼
@@ -26,6 +27,7 @@ Companion docs: `docs/PRD.md` (what), `AGENTS.md` (+ `backend/`, `frontend/`) (h
                      │  Lambda (Node 22, arm64)        │
                      │  create/join/state/adminGet      │
                      │  start/next/lock/finish/submit   │
+                     │  fullscreenWarning               │
                      └───┬──────────────┬───────────────┘
                          │              │ SigV4 POST /event (IAM)
                          ▼              ▼
@@ -70,7 +72,7 @@ publisher over HTTPS with IAM.** Namespace auth modes (set in CloudFormation, no
 | Contract | `shared/types.ts` + `zod@4` (imported by both ends; schemas reused for runtime validation; shared `Start/Next/Lock/FinishResponse` types) |
 | Backend | TypeScript 5.5, Node 22 LTS, arm64; AWS SDK v3 modular clients; `vitest` for unit tests |
 | Realtime | AWS AppSync Events (API + 2 namespaces; player subscribe key provisioned out-of-band via `scripts/provision_aws.py` or console, ≤365-day rotation) |
-| Compute | 11 Lambda functions (`createGame join roomInfo getState adminGet start next lock finish submit schedulerLock`) |
+| Compute | 12 Lambda functions (`createGame join roomInfo getState adminGet start next lock finish submit schedulerLock fullscreenWarning`) |
 | API | API Gateway HTTP API v2 + Cognito JWT authorizer; player routes public + token-checked in code |
 | DB | DynamoDB on-demand, 1 table, TTL `ttl` = now+24 h; handlers enforce expiry in reads and conditional writes because physical TTL deletion is asynchronous |
 | Timers | EventBridge Scheduler one-shot per question (`schedulerLock` target) + idempotent `lock`; schedules use `ActionAfterCompletion=DELETE`, five retries over one hour, and an encrypted DLQ. All-answered quiz rounds also queue an asynchronous lock immediately; Scheduler remains the deadline fallback with 60-second invocation precision. The five stale schedules found in the live audit were removed on 2026-12-09. |
@@ -86,9 +88,9 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 
 | SK | Contents |
 |---|---|
-| `META` | `gameId gameType status adminSub questionIds[] questionCount timeLimitSec pointsPerQuestion currentQuestionIndex questionStartedAt questionDeadlineAt answeredThisQuestion teamACount/BCount teamAScore/BScore teamATimeMs/BTimeMs playerCount playersFinished seq createdAt ttl` |
+| `META` | `gameId gameType status adminSub questionIds[] questionCount timeLimitSec pointsPerQuestion unsupportedBrowserPolicy currentQuestionIndex questionStartedAt questionDeadlineAt answeredThisQuestion teamACount/BCount teamAScore/BScore teamATimeMs/BTimeMs playerCount playersFinished seq createdAt ttl` (`unsupportedBrowserPolicy` is `ALLOW`/`BLOCK` for Live Quiz; Tug stores `ALLOW`) |
 | `Q#` | `qId text options{A..D} correctOption(server-only) ttl` |
-| `P#` | `playerId name team score totalTimeMs order[] answeredCount finished lastStepAt tokenHash deviceId joinIp lastIp lastSeenAt ttl` (`deviceId` pins one seat per phone; IPs are best-effort signal, never a block) |
+| `P#` | `playerId name team score totalTimeMs order[] answeredCount finished lastStepAt tokenHash deviceId joinIp lastIp lastSeenAt fullscreenWarnings fullscreenEventId ttl` (`deviceId` pins one seat per phone; IPs are best-effort signal, never a block; `fullscreenWarnings` is the server-capped count 0–3 and `fullscreenEventId` is the last applied idempotency key) |
 | `A#` | `qId selectedOption correct points elapsedMs ts` — doubles as idempotency key + audit trail |
 | `N#` | `playerId ttl` — atomic nickname reservation inside the join transaction; expires with the room |
 
@@ -98,7 +100,8 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 |---|---|
 | Create room | `Put META condition attribute_not_exists(PK)` (retry ≤5 on code collision) + `BatchWrite Q#` (retry `UnprocessedItems` with bounded exponential backoff) |
 | Join + team cap | `TransactWrite: Put P# (not_exists) + Update META (status=LOBBY, ADD playerCount/seq, teamXCount+1 IF <5) + Put N# (not_exists)`; `N#` makes the nickname lock atomic (a lost reservation race returns `409 name taken`); transient hot-META conflicts retry up to eight times with capped exponential jitter; Tug order is securely shuffled and saved in `P#` at join |
-| Join single-session resume + nickname lock | Reuses the `Query PK + begins_with(SK=P#)` pattern (`playerId, #n, deviceId` projection) — no scan, no new GSI. Exact `deviceId` match in code → idempotent resume: conditional `Update P# (tokenHash/lastIp/lastSeenAt/ttl refresh)`, same `playerId`, `resumed:true`, no META write, no broadcast (a lost race on the condition falls through to a fresh join). Else case-insensitive `normalizeName` match → `409 name taken`; a device lookup failure returns `500` (never degrades to a fresh seat, which would mint a duplicate and bypass the name lock). Fresh joins store `deviceId/joinIp/lastIp/lastSeenAt`; `/state` + `/submit` enforce the pin via `x-device-id` with a best-effort `lastIp/lastSeenAt` refresh (IP binding omitted when the client IP is unavailable) that never fails the response |
+| Join single-session resume + nickname lock | Reuses the `Query PK + begins_with(SK=P#)` pattern (`playerId, #n, deviceId` projection) — no scan, no new GSI. Exact `deviceId` match in code → idempotent resume: conditional `Update P# (tokenHash/lastIp/lastSeenAt/ttl refresh)`, same `playerId`, `resumed:true`, no META write, no broadcast (a lost race on the condition falls through to a fresh join); resume reads the player row to return current fullscreen warnings/exclusion. Else case-insensitive `normalizeName` match → `409 name taken`; a device lookup failure returns `500` (never degrades to a fresh seat, which would mint a duplicate and bypass the name lock). Fresh joins store `deviceId/joinIp/lastIp/lastSeenAt/fullscreenWarnings=0`; `/state` + `/submit` enforce the pin via `x-device-id` with a best-effort `lastIp/lastSeenAt` refresh (IP binding omitted when the client IP is unavailable) that never fails the response. A Live Quiz room with `unsupportedBrowserPolicy=BLOCK` rejects a join whose body reports `supportsFullscreen:false` with `409` before any write |
+| Fullscreen warning | `TransactWrite`: Update `P#` (`SET fullscreenWarnings = if_not_exists(fullscreenWarnings, :zero) + :one, fullscreenEventId = :eventId`, conditional on `fullscreenWarnings` missing or `< 3` and `fullscreenEventId` missing or `<> :eventId`) + `ConditionCheck` on `META` (`status <> FINISHED AND ttl > now`). `TransactionConflict` retries up to 4 times with bounded jitter (5xx on exhaustion so the client retries the same id); conditional/other cancellation re-reads the player and returns stored truth (200). Handler also no-ops early on `FINISHED`, already at 3, or duplicate `eventId`. No `UpdateItem` grant needed |
 | Submit (both games) | `TransactWrite: Put A# (not_exists) + Update P# (ADD score/time/answeredCount) + Update META (ADD counters/seq, conditional on status+index)`; transient transaction conflicts retry with bounded jitter, and quiz's all-answered transition asynchronously invokes the idempotent scheduler-lock handler after commit |
 | Start quiz / next | `Update META condition status=Lobby/Results` + `BatchGet Q#` + publish + `scheduleLock` |
 | Lock | `Update META condition status=ACTIVE AND index=:i AND (owner OR deadline passed OR all answered)` (idempotent; scheduler + early-lock + admin converge); derive timeout-adjusted leaderboard values without writing 1 timeout update per player |
@@ -117,17 +120,18 @@ PK = `GAME#<roomCode>`, SK ∈ `META | Q#<qId> | P#<playerId> | A#<playerId>#<qI
 
 | Method | Path | Auth | Handler | Purpose |
 |---|---|---|---|---|
-| POST | `/games` | Cognito | `createGame` | Validate bank, allocate room code, store META+Q#, return code/URL/count |
-| POST | `/join` | public (+`deviceId`) | `join` | Validate nickname/team/deviceId, atomic team-cap join + `N#` nickname reservation, mint player token, publish `PLAYER_JOINED` at an atomically allocated `seq`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409`; device-lookup failure → `500` (never degrades to a duplicate seat) |
-| GET | `/rooms/{id}` | public (capability by code) | `roomInfo` | Pre-join room card: game type, status, counts, team counts/cap, `joinable` — no questions, names, or admin identity |
-| GET | `/state?gameId=` | player token + `x-device-id` | `getState` | Snapshot for play + resume (incl. bank for tug, active Q + remaining ms for quiz) |
-| GET | `/games/{id}` | Cognito (owner) | `adminGet` | Admin snapshot: counts, rope offset, leaderboard, current Q, `seq` |
+| POST | `/games` | Cognito | `createGame` | Validate bank (incl. optional `unsupportedBrowserPolicy` for Live Quiz, default `ALLOW`), allocate room code, store META+Q#, return code/URL/count |
+| POST | `/join` | public (+`deviceId`) | `join` | Validate nickname/team/deviceId (plus optional `supportsFullscreen`), block unsupported browsers for `BLOCK` Live Quiz rooms (`409`), atomic team-cap join + `N#` nickname reservation, mint player token, publish `PLAYER_JOINED` at an atomically allocated `seq`; same-device rejoin resumes the seat (`resumed:true`, secret rotated, no new row/counts), duplicate nickname → `409`; device-lookup failure → `500` (never degrades to a duplicate seat) |
+| GET | `/rooms/{id}` | public (capability by code) | `roomInfo` | Pre-join room card: game type, status, counts, team counts/cap, `joinable`, `unsupportedBrowserPolicy` — no questions, names, or admin identity |
+| GET | `/state?gameId=` | player token + `x-device-id` | `getState` | Snapshot for play + resume (incl. bank for tug, active Q + remaining ms for quiz, fullscreen warnings/exclusion, room unsupported-browser policy, and filtered finale winner) |
+| GET | `/games/{id}` | Cognito (owner) | `adminGet` | Admin snapshot: counts, rope offset, filtered leaderboard, `excludedPlayers`, `unsupportedBrowserPolicy`, current Q, `seq` |
 | POST | `/games/{id}/start` | Cognito (owner) | `start` | Tug: activate already-shuffled player orders + `GAME_STARTED`. Quiz: push Q1 + arm scheduler |
 | POST | `/games/{id}/next` | Cognito (owner) | `next` | Push next question + arm scheduler (requires `QUESTION_RESULTS`; finishes past last Q); returns `{index, seq}` or `{finished:true}` |
 | POST | `/games/{id}/lock` | Cognito (owner) | `lock` | Owner early lock: idempotent lock+reveal+leaderboard; DynamoDB rechecks status/index atomically; owner response includes the leaderboard |
 | POST | `/games/{id}/lock-public` | public after deadline/all answered | `lock` | Deadline/all-answered fallback for clients; the atomic condition rejects an early call; public response is `{locked, seq}` only — the full leaderboard stays admin-only |
 | POST | `/games/{id}/finish` | Cognito (owner) | `finish` | Force finish + winner resolution; idempotent (`{finished:true, already:true}` on double-click) |
 | POST | `/games/{id}/submit` | player token + `x-device-id` | `submit` | Score one answer transactionally; return `{accepted correct points yourTotal seq}` promptly; all-answered lock and result publish run asynchronously |
+| POST | `/games/{id}/fullscreen-warning` | player token + `x-device-id` | `fullscreenWarning` | Record one Live Quiz fullscreen exit (`{eventId}` 8–64 chars). Returns `{warnings, remainingWarnings, excludedFromResults}`; idempotent per `eventId`, capped at 3, ignored when the room is `FINISHED`, `400` for Tug rooms/malformed bodies |
 
 Player token: `base64url(gameId.playerId.secret)` in `Authorization: Bearer …`; only `sha256(secret)` is stored;
 verified with `timingSafeEqual`. Kept in `localStorage` (survives refresh/tab close).
@@ -151,6 +155,10 @@ Transport: AppSync Events WebSocket. Clients subscribe only; every message is `{
 - Admin channel `/admin/{id}` (subscribe: Cognito only; publish: IAM only): `PLAYER_JOINED ROPE_UPDATE
   ANSWER_PROGRESS LEADERBOARD_UPDATE GAME_OVER`. The full leaderboard and answer key stay admin-only;
   `GAME_OVER` on play carries winner text and a derived rope offset, no team scores.
+- Live Quiz result filtering: players with `fullscreenWarnings >= 3` are removed from every leaderboard/finale
+  calculation before ranking. Admin `LEADERBOARD_UPDATE`/`GAME_OVER.leaderboard`, admin snapshots
+  (`excludedPlayers`), player snapshot `finale.winnerText`, and `finishGame` winner resolution all use the
+  filtered ranking; an all-excluded room resolves to `Game over`.
 
 TypeScript unions live in `shared/types.ts` (`PlayEvent`, `AdminEvent`, `EventEnvelope`). Both ends import them;
 `scripts/verify_no_leak.py` asserts no answer-bearing field appears in any pre-lock play payload.
@@ -187,7 +195,7 @@ line + confetti on the projector/admin screen only (problem-statement rule: rope
 animation are admin-only; the play channel receives winner text only, no scores).
 
 **Ranking:** `score DESC, totalTimeMs ASC`. Quiz effective time is computed as
-`storedAnswerTime + max(0, presentedQuestions − answeredCount) × T×1000`; timeout penalties are derived at lock/snapshot time and do not cause 500 additional writes. Tug ties break by lower team total time.
+`storedAnswerTime + max(0, presentedQuestions − answeredCount) × T×1000`; timeout penalties are derived at lock/snapshot time and do not cause 500 additional writes. Tug ties break by lower team total time. For Live Quiz, `rankQuizPlayers` filters out rows with `fullscreenWarnings >= 3` before ranking, so excluded players never appear in live or final results and cannot become the winner.
 
 ---
 
@@ -208,6 +216,7 @@ animation are admin-only; the play channel receives winner text only, no scores)
   an early lock.
 - Scheduler misfire guard: `schedulerLock` checks `(index, status)` before delegating; stale schedules no-op. The deadline schedule expression rounds UP to the next whole second so the fallback never fires before `questionDeadlineAt`; a `409 "still active"` throws so Scheduler retries instead of deleting the one-shot.
 - Join/start race: the join transaction requires `status=LOBBY`; once Start changes META, a concurrent late join cannot commit.
+- Fullscreen warning semantics: the Live Quiz client arms only after fullscreen has been held; a refresh/rejoin without fullscreen renders an **Enter fullscreen** gate without calling the warning route (hiding the tab while sitting at that gate also consumes no warning), and browser-initiated exits on unmount/after `FINISHED` do not count. Document teardown during refresh/navigation (`beforeunload`/`pagehide` followed by hidden `visibilitychange`) is treated as leaving, not as a warning, and resets on `pageshow`. Each explicit exit (coalescing the paired `fullscreenchange` + hidden `visibilitychange`) sends a fresh `eventId` and retries the same id on failure; the server caps at 3 and the META `ConditionCheck` serializes against `finishGame()`, so a warning racing the finish cannot change the result.
 
 ---
 
@@ -228,6 +237,7 @@ animation are admin-only; the play channel receives winner text only, no scores)
 9. **Copy/cut friction (all routes, including host):** `frontend/src/lib/contentProtection.ts` installs capture-phase listeners while `ProtectionLayer` is mounted: `copy`/`cut` are cancelled everywhere; `contextmenu`/`selectstart`/`dragstart` are cancelled outside editable targets; Ctrl/Cmd+C/X/S/P are cancelled, and Ctrl/Cmd+A is cancelled outside editable targets. Inputs, textareas, and contenteditable fields keep native selection, typing, and paste (their context menu stays available; copy/cut from fields is still blocked). CSS applies `user-select:none` globally with editable-field exceptions. This is UI friction only, not a security boundary: DevTools, cached HTML, OS screenshots, external recorders, and view-source remain outside page control.
 10. **Player/public traceability overlays:** `/`, `/join/:roomCode`, and `/play/:roomCode` render a 12-cell `aria-hidden`, `pointer-events:none` trace watermark (`PLAYER/GUEST · room code · compact nickname (player only) · 6-hex tab session code from sessionStorage · HH:MM local clock`), add `html.nimbus-no-print` so `@media print` hides `#root` and shows a disabled notice, and show a privacy shield on `visibilitychange` when the tab is hidden. Host routes `/admin` and `/admin/*` are deliberately excluded from all three so projector captures stay clean; copy/cut blocking still applies there.
 11. **Host-only capture (`HostCaptureBar`):** rendered in `AdminRoom` only after `getValidAdminJwt()` validates the Cognito session. Uses native `navigator.mediaDevices.getDisplayMedia` plus a canvas frame grab for **Capture PNG** and `MediaRecorder` for **Record screen** (VP9 → VP8 → WebM → MP4 selection); downloads are `nimbus-<ROOM>-snapshot-<timestamp>.png` or `nimbus-<ROOM>-recording-<timestamp>.<ext>`. Stops all stream tracks, revokes object URLs, cleans up on unmount/stream-ended, and maps cancel/unsupported/no-frame errors to inline messages. Ruling: native capture APIs were kept instead of adding `html-to-image` because the runtime dependency was unverified (Context7 unreachable); capture is a host convenience, not an OS-level capture restriction.
+12. **Live Quiz fullscreen enforcement (best-effort browser control):** joining requests `documentElement.requestFullscreen()` synchronously from the Join tap (before awaiting `/join`) so the user-activation grant is preserved; if denied, no seat is created and fullscreen is left on API failure. `useQuizFullscreen`/`FullscreenGuard` gate quiz content behind a blocking overlay when fullscreen is lost or absent after refresh/rejoin (no warning consumed), coalesce `fullscreenchange` and hidden `visibilitychange` into one warning per exit, and call the idempotent warning endpoint. Warnings stop at `FINISHED` (server `ConditionCheck` + client effect teardown); fullscreen stays through the finale and is exited on Play unmount only. Unsupported browsers (e.g. iPhone Safari without page Fullscreen API) are handled by the host's per-room `ALLOW`/`BLOCK` policy (default `ALLOW`); the capability flag is reported by the client and is not a tamper-proof security boundary, and OS-level capture/kiosk escapes remain possible. Excluded players remain able to watch and submit answers, but `rankQuizPlayers` filters them out of all ranked outputs.
 
 ---
 
@@ -250,10 +260,10 @@ Method: `scripts/load_test.py` joins cumulative waves into one lobby (one stable
 
 | Level | What | Where |
 |---|---|---|
-| Unit | scoring (spec examples 554/506), rope clamp, shuffle preservation, timeout-adjusted ranking, room-code alphabet, token round-trip | `backend/src/lib/game.test.ts` (`vitest run`) + `backend/game_math.py` via `scripts/verify_logic.py` |
-| Unit/UI | copy/cut/shortcut guards, editable-field exceptions, route overlay scoping, watermark label format, privacy shield visibility, host capture format/filename/error/recording cleanup | frontend `vitest run`: `contentProtection.test.ts`, `protection.test.ts`, `ProtectionLayer.test.tsx`, `hostCapture.test.ts`, `HostCaptureBar.test.tsx`, `LobbyPanel.test.tsx` |
+| Unit | scoring (spec examples 554/506), rope clamp, shuffle preservation, timeout-adjusted ranking (including fullscreen exclusion/all-excluded), room-code alphabet, token round-trip | `backend/src/lib/game.test.ts` (`vitest run`) + `backend/game_math.py` via `scripts/verify_logic.py` |
+| Unit/UI | copy/cut/shortcut guards, editable-field exceptions, route overlay scoping, watermark label format, privacy shield visibility, host capture format/filename/error/recording cleanup; fullscreen helpers/hook (refresh gate, warning 1→2→3, coalescing, FINISHED no-op, retry, unmount release), Join fullscreen gesture and ALLOW/BLOCK policy | frontend `vitest run`: `contentProtection.test.ts`, `protection.test.ts`, `ProtectionLayer.test.tsx`, `hostCapture.test.ts`, `HostCaptureBar.test.tsx`, `LobbyPanel.test.tsx`, `fullscreen.test.ts`, `FullscreenGuard.test.tsx`, `Join.test.tsx` |
 | Contract | no-leak: inspect every `PlayEvent` variant + every `publishPlay` call site, assert no `correctOption` except `QUESTION_LOCKED` | `scripts/verify_no_leak.py` (CI gate) |
-| Integration | join cap (6th → 409), join/start race, public early-lock rejection, owner force-lock, double-submit → `duplicate:true`, lock idempotency, finish/submit race, tie-breaks, seat-pin resume, IAM-vs-handler gate | `vitest run` (14 files, incl. `iam.test.ts`) + manual rehearsal checklist |
+| Integration | join cap (6th → 409), join/start race, public early-lock rejection, owner force-lock, double-submit → `duplicate:true`, lock idempotency, finish/submit race, tie-breaks, seat-pin resume, fullscreen warning cap/idempotency/FINISHED race + result exclusion across lock/admin/finish/state, BLOCK join rejection, IAM-vs-handler gate | `vitest run` (17 files, incl. `fullscreenWarning.test.ts`, `adminGet.test.ts`, `finishGame.test.ts`, `iam.test.ts`) + manual rehearsal checklist |
 | Load | 100 → 500 simulated players; measure SLOs | `scripts/load_test.py` |
 | Manual | 360 px player flow, projector admin flow, airplane-mode resume, same-phone seat resume, wrong-phone seat prompt, DevTools leak check | acceptance criteria in PRD §5 (FR-01/FR-05/FR-06/FR-101) |
 
@@ -266,8 +276,8 @@ Assumes 200 students, 10 matches/month (2,000 player-sessions, ~24k HTTP req, ~5
 | Service | What we use | Price Mumbai | Use/month | /month |
 |---|---|---|---|---|
 | AppSync Events | Live push (`QUESTION_PUSHED`, `ROPE_UPDATE`, `LEADERBOARD`). 5 KB = 1 op | $1.00/M ops + $0.08/M conn-min (verified `APS3-EventAPI-Operation $0.000001`) | 50k ops + 12k min | ~$0.051 |
-| API Gateway HTTP | `POST /join /submit /lock /start`, `GET /state`. Throttle 1000 r/s, 2000 burst | $1.00/M requests | 24k req | ~$0.024 |
-| Lambda arm64 256 MB | 11 fns, ~300 ms avg → 0.077 GB-s each. 1M req + 400k GB-s always free | $0.20/M + $0.00001667/GB-s | 24k req, ~1.8k GB-s | $0.00 |
+| API Gateway HTTP | `POST /join /submit /lock /start /fullscreen-warning`, `GET /state`. Throttle 1000 r/s, 2000 burst | $1.00/M requests | 24k req (+ negligible warnings) | ~$0.024 |
+| Lambda arm64 256 MB | 12 fns, ~300 ms avg → 0.077 GB-s each. 1M req + 400k GB-s always free | $0.20/M + $0.00001667/GB-s | 24k req, ~1.8k GB-s | $0.00 |
 | DynamoDB on-demand | 1 table `GAME#`. `Transact: Put A# + Update P# + Update META`. No scans/GSI | ~$1.25/M writes, ~$0.25/M reads (Mumbai +10%) | ~36k writes, ~20k reads | ~$0.02–0.05 |
 | EventBridge Scheduler | 1 one-shot per question, auto-delete, DLQ | 14M invocations/mo free | ~100 schedules | $0.00 |
 | Cognito | Admins only (students need no login) | 10,000 MAU free (Lite/Essentials) | ~5 users | $0.00 |
@@ -335,6 +345,7 @@ The SPA sends the Cognito ID token to API Gateway because the HTTP API JWT autho
 | Scheduler deadline delay | Scheduler has 60-second invocation precision even with flexible windows off; the player client retries `/lock-public` at countdown expiry with backoff, Scheduler remains the no-client fallback |
 | Concurrent event sequence reuse | Resolved: every broadcast `seq` is atomically allocated (`lib/seq.ts` for join/submit, `ALL_NEW` for start/next/lock/finish), so concurrent events never share a `seq`. Clients still repair via snapshot on a `seq` gap. |
 | Cold-start latency | Cold starts remain measurable and the submit SLO is unmet. Provisioned concurrency is disabled; review its recurring cost before enabling it. Alarms + budget notify the SNS topic once `NotificationEmail` is a real inbox. |
+| Fullscreen API limits | Browsers such as iPhone Safari lack page fullscreen; hosts choose per-room `ALLOW` (exempt) or `BLOCK` (refuse join). Fullscreen/warning enforcement is best-effort browser deterrence (capability flag is client-reported), while the server still enforces the 3-warning cap and excludes those players from every ranked output. |
 | Lambda account quota | Current regional concurrency quota is 10; higher bursts returned 503. Request to increase to 1,000 is open with AWS; repeat 100–500 player load tests after approval |
 | IAM scope | DynamoDB actions are restricted per Lambda to handler access patterns. Submit's `lambda:InvokeFunction` permission is scoped to `SchedulerLockFn` |
 | Demo network failure | Pre-recorded video |
@@ -343,6 +354,7 @@ The SPA sends the Cognito ID token to API Gateway because the HTTP API JWT autho
 
 | Gate | Result |
 |---|---|
+| 2026-12-27 Live Quiz fullscreen enforcement (`feat/content-protection`, not yet deployed) | Added join-time fullscreen request, refresh-safe **Enter fullscreen** gate, explicit-exit/visibility warning coalescing, blocking guard, 3-warning server cap with idempotent `eventId` + META `FINISHED` `ConditionCheck`, exclusion from live/final boards and winner/finale, host per-room `ALLOW`/`BLOCK` unsupported-browser policy, admin excluded-player notice, and `POST /games/{id}/fullscreen-warning` (new Lambda + least-privilege IAM). Verified locally: backend typecheck/build clean, 17 files / 105 tests; frontend typecheck/build clean, 11 files / 71 tests; `verify_no_leak.py` + `verify_logic.py` PASS. Live deploy/smoke pending. |
 | 2026-12-23 content protection & host capture (`feat/content-protection`) | Added app-wide copy/cut suppression with editable-field exceptions, player/public tiled trace watermark + print block + hidden-tab privacy shield, host-only Capture PNG / Record screen controls (native `getDisplayMedia` + canvas/`MediaRecorder`, validated admin-session gating), and removed both host copy-link buttons while keeping QR + visible URL. Best-effort visually; no backend/AWS/shared changes. Frontend typecheck + build clean, 8/8 test files / 49/49 tests; `verify_no_leak.py` PASS. Browser verified at 390×844 and 1280×900: no horizontal overflow, watermark/privacy shield/print block only on player/public routes, host routes clean, inputs type/select/paste, copy/cut blocked, capture cancel/error and recording cleanup paths covered; OS capture remains unblocked by design. |
 | 2026-12-14 integration-audit remediation (`fix/integration-audit-green`) | `JoinFn`+`GetStateFn` IAM gaps closed (verified missing on live roles) + `iam.test.ts` CI gate; `N#` atomic nickname reservation; realtime `data`-array decode + `connection_ack`-gated subscribe + error-frame handling + per-channel auth gating; snapshot-first `useRealtime` with 5 s live poll; room-keyed remounts; device-aware smoke/load harnesses + contract gate; frontend typecheck in `pr-check`; shared `production` deploy concurrency + main-only guard; owner-only `/lock-public` response; scheduler round-up + early-fire retry; publish `AbortSignal`; atomic publish `seq`; `quizQuestionsPresented` + shared response types; finish idempotency; SNS alarm topic + `AlarmActions`; `PriceClass_200`; CloudFront `Compress` + error-cache TTL; room-info 7-day retention (live); `verify_no_leak.py` 1b/1d repaired; Python/TS half-second rounding aligned; dead frontend code + unused deps removed; react-router-dom 7 + zod 4; `vitest` 5.1.2 aligned (frontend audit clean). Backend: typecheck clean, 79/79 vitest; frontend: typecheck + 5/5 tests + build clean; all Python gates PASS; `sam validate --lint` valid. Deploy verification (live smoke of resume/`resumed:true`, realtime frames, alarm delivery) is the remaining step before merge |
 | `npm run typecheck` | clean |

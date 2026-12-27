@@ -10,6 +10,7 @@ import { PageHeader } from "../components/site/PageHeader";
 import { useNow } from "../lib/useNow";
 import { useRealtime } from "../lib/useRealtime";
 import { CountdownRing } from "../components/player/CountdownRing";
+import { FullscreenGuard, useQuizFullscreen } from "../components/player/FullscreenGuard";
 import { QuestionCard } from "../components/player/QuestionCard";
 import { ScoreBug } from "../components/player/ScoreBug";
 import { Character, OWNER_QUIZ_WIN_SRC, TEAMS, isQuizWinner, ownerLossSrc, readStoredNickname } from "../components/art/Characters";
@@ -48,6 +49,7 @@ export function Play() {
   const [busy, setBusy] = useState(false);
   const tokenRef = useRef<string | null>(null);
   const awardedRef = useRef(false);
+  const quizExcludedRef = useRef(false);
   const lockRequested = useRef<Set<string>>(new Set());
   const lastTick = useRef(-1);
   // Latest snapshot for retry loops that must survive snap updates (reading
@@ -91,8 +93,10 @@ export function Play() {
         void refresh();
       } else if (event.type === "GAME_OVER") {
         setWinnerEvent({ text: event.winnerText, ...(event.winningTeam ? { team: event.winningTeam } : {}) });
-        sfx.win();
-        haptics.win();
+        if (!quizExcludedRef.current) {
+          sfx.win();
+          haptics.win();
+        }
         void refresh();
       } else if (event.type === "ROPE_UPDATE") {
         // Scores ride the play channel for future use but never render on
@@ -110,6 +114,11 @@ export function Play() {
     onEvent: (event) => onEvent(event as PlayEvent),
     onSnapshot: () => void refresh(),
   });
+  const fullscreen = useQuizFullscreen({ snap, token: tokenRef.current, code });
+  quizExcludedRef.current = Boolean(
+    snap?.gameType === "LIVE_QUIZ" &&
+      (snap.excludedFromResults || fullscreen.excluded),
+  );
 
   useEffect(() => {
     const token = loadToken(code);
@@ -217,8 +226,10 @@ export function Play() {
     if (!snap || snap.status !== "FINISHED" || awardedRef.current) return;
     awardedRef.current = true;
     setSticker(awardOnceForRoom(code));
-    sfx.win();
-    haptics.win();
+    if (!quizExcludedRef.current) {
+      sfx.win();
+      haptics.win();
+    }
   }, [snap, code]);
 
   async function answer(qId: string, option: OptionKey): Promise<void> {
@@ -328,6 +339,10 @@ export function Play() {
         ? isQuizWinner(finale.winnerText, storedNickname)
         : true;
 
+  const isQuiz = snap.gameType === "LIVE_QUIZ";
+  const quizExcluded = isQuiz && (snap.excludedFromResults || fullscreen.excluded);
+  const quizBlocked = isQuiz && fullscreen.needsFullscreen;
+  const fullscreenPolicy = snap.unsupportedBrowserPolicy ?? "ALLOW";
   const order = snap.order.length ? snap.order : (snap.bank ?? []).map((q) => q.qId);
   const cursorQid = order[cursor];
   const cursorQuestion = (snap.bank ?? []).find((q) => q.qId === cursorQid);
@@ -359,7 +374,25 @@ export function Play() {
       />
       {notice && <p className="notice" role="status">{notice}</p>}
 
-      {snap.status === "LOBBY" && (
+      {isQuiz && fullscreen.active && (
+        <p
+          className={`fullscreen-status ${quizExcluded ? "is-excluded" : ""}`}
+          role="status"
+        >
+          {quizExcluded
+            ? "Not listed in the results — all 3 fullscreen warnings used."
+            : `Fullscreen warnings: ${fullscreen.warnings}/3`}
+        </p>
+      )}
+      {isQuiz && !fullscreen.supported && (
+        <p className="notice" role="status">
+          {fullscreenPolicy === "BLOCK"
+            ? "This room requires fullscreen, but this browser doesn't support it."
+            : "Fullscreen enforcement isn't available in this browser. The host allowed it, so you remain eligible for results."}
+        </p>
+      )}
+
+      {snap.status === "LOBBY" && !quizBlocked && (
         <section className="play-lobby">
           <div className="play-lobby-art">
             {snap.team === "SOLO" ? (
@@ -378,6 +411,12 @@ export function Play() {
               Keep this screen open. The host starts the room from the projector; your first question
               lands here automatically.
             </p>
+            {isQuiz && (
+              <p>
+                Stay in fullscreen until the results are shown — leaving fullscreen 3 times removes
+                you from the results.
+              </p>
+            )}
             <div className="lobby-mini-stats">
               <span>
                 <b>{snap.questionCount}</b> questions
@@ -392,7 +431,23 @@ export function Play() {
         </section>
       )}
 
-      {snap.status === "FINISHED" && (
+      {snap.status === "FINISHED" && quizExcluded && (
+        <section className="finale-card is-excluded" aria-label="Final result">
+          <div className="finale-copy">
+            <p className="eyebrow">Final result</p>
+            <h1>Not listed in the results.</h1>
+            <p>
+              You used all 3 fullscreen warnings, so your name and score are left out of the final
+              standings. You finished with {snap.score} points across {snap.questionCount} questions.
+            </p>
+            <Link className="btn" to="/">
+              Back to the home screen <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {snap.status === "FINISHED" && !quizExcluded && (
         <section className="finale-card">
           <div className="finale-mascots" aria-hidden="true">
             {snap.gameType === "TUG_OF_WAR" && winningTeam ? (
@@ -525,7 +580,7 @@ export function Play() {
         </section>
       )}
 
-      {snap.gameType === "LIVE_QUIZ" && snap.status === "ACTIVE" && snap.activeQuestion && (
+      {snap.gameType === "LIVE_QUIZ" && snap.status === "ACTIVE" && snap.activeQuestion && !quizBlocked && (
         <section className="play-quiz">
           <header className="quiz-head">
             <div>
@@ -556,7 +611,7 @@ export function Play() {
         </section>
       )}
 
-      {snap.gameType === "LIVE_QUIZ" && snap.status === "QUESTION_RESULTS" && (
+      {snap.gameType === "LIVE_QUIZ" && snap.status === "QUESTION_RESULTS" && !quizBlocked && (
         <section className="results-card">
           <p className="eyebrow">Answers locked</p>
           <h2>
@@ -600,6 +655,8 @@ export function Play() {
       <div className="play-album">
         <ShelfDrawer />
       </div>
+
+      <FullscreenGuard state={fullscreen} />
     </main>
   );
 }

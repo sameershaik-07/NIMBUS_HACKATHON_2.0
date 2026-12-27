@@ -184,6 +184,108 @@ a {
   line-height: 1.4;
 }
 
+/* -------------------------------------------------- Live Quiz fullscreen gate */
+.fullscreen-guard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: var(--arena);
+  color: var(--arena-ink);
+}
+
+.fullscreen-guard-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(100%, 420px);
+  padding: 24px 20px;
+  border: 2px solid var(--gold);
+  border-radius: var(--r-lg);
+  background: var(--paper-raised);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 8px 8px 0 rgb(0 0 0 / 35%);
+}
+
+.fullscreen-guard-card .eyebrow {
+  margin: 0;
+  color: var(--gold-deep);
+}
+
+.fullscreen-guard-card h2 {
+  margin: 0;
+  font-size: clamp(26px, 7vw, 34px);
+  line-height: 1.05;
+}
+
+.fullscreen-guard-card p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.fullscreen-warning-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.fullscreen-warning-dots span {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.fullscreen-warning-dots span.is-used {
+  border-color: var(--red-deep);
+  background: var(--red);
+}
+
+.fullscreen-guard-card .btn {
+  width: 100%;
+  justify-content: center;
+  min-height: var(--tap);
+}
+
+.fullscreen-guard-card .fullscreen-guard-footnote {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+.fullscreen-status {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--pill);
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+.fullscreen-status.is-excluded {
+  border-color: var(--red-deep);
+  background: var(--red-wash);
+  color: var(--red-deep);
+}
+
+.finale-card.is-excluded {
+  justify-content: center;
+  padding: 28px 22px;
+  background: var(--paper-raised);
+}
+
 /* ------------------------------------------------------------------ responsive */
 @media (max-width: 640px) {
   .nimbus-watermark {

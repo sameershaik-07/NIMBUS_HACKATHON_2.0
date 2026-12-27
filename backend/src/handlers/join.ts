@@ -1,6 +1,11 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { JoinRequestSchema, MAX_TEAM_SIZE, type JoinResponse } from "../../../shared/types.js";
+import {
+  JoinRequestSchema,
+  MAX_TEAM_SIZE,
+  isExcludedFromResults,
+  type JoinResponse,
+} from "../../../shared/types.js";
 import { ddb, TABLE_NAME, pk, SK_META, skName, skPlayer, ttl24h } from "../lib/dynamo.js";
 import { getGame, getPlayer, getSourceIp, listPlayers, normalizeName } from "../lib/store.js";
 import { newId, newPlayerSecret, hashSecret, mintPlayerToken, secureShuffle } from "../lib/identity.js";
@@ -22,7 +27,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   }
   const parsed = JoinRequestSchema.safeParse(body);
   if (!parsed.success) return bad("Invalid join request", parsed.error.flatten());
-  const { roomCode, nickname, team, deviceId } = parsed.data;
+  const { roomCode, nickname, team, deviceId, supportsFullscreen } = parsed.data;
   const gameId = roomCode.toUpperCase();
   const now = arrivalMs(event);
   const ip = getSourceIp(event);
@@ -30,6 +35,13 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const game = await getGame(gameId);
   if (!game) return notFound("Room not found");
   if (game.status !== "LOBBY") return conflict("Game already started — ask admin for the next round");
+  if (
+    game.gameType === "LIVE_QUIZ" &&
+    (game.unsupportedBrowserPolicy ?? "ALLOW") === "BLOCK" &&
+    supportsFullscreen === false
+  ) {
+    return conflict("This Live Quiz requires a browser with fullscreen support");
+  }
 
   // Single-session lookup: one phone keeps one seat per room. Reuses the
   // existing listPlayers Query pattern (no scan, no new GSI); the match
@@ -102,6 +114,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
           answeredCount: row?.answeredCount ?? 0,
           questionCount: game.questionCount,
           order: game.gameType === "TUG_OF_WAR" ? [] : (row?.order?.length ? row.order : game.questionIds),
+          fullscreenWarnings: row?.fullscreenWarnings ?? 0,
+          excludedFromResults: isExcludedFromResults(row?.fullscreenWarnings),
+          unsupportedBrowserPolicy: game.unsupportedBrowserPolicy ?? "ALLOW",
           seq: game.seq,
         },
         resumed: true,
@@ -155,6 +170,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
                   order,
                   answeredCount: 0,
                   finished: false,
+                  fullscreenWarnings: 0,
                   lastStepAt: now,
                   tokenHash: hashSecret(secret),
                   deviceId,
@@ -273,6 +289,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       answeredCount: 0,
       questionCount: game.questionCount,
       order: game.gameType === "TUG_OF_WAR" ? [] : order,
+      fullscreenWarnings: 0,
+      excludedFromResults: false,
+      unsupportedBrowserPolicy: game.unsupportedBrowserPolicy ?? "ALLOW",
       seq,
     },
   };

@@ -3,6 +3,7 @@ import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   quizQuestionsPresented,
   rankQuizPlayers,
+  isExcludedFromResults,
   DEVICE_ID_HEADER,
   type OptionKey,
   type PlayerSnapshot,
@@ -157,7 +158,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         score: number;
         totalTimeMs: number;
         answeredCount: number;
-      }>(gameId, "playerId, #n, score, totalTimeMs, answeredCount");
+        fullscreenWarnings?: number;
+      }>(gameId, "playerId, #n, score, totalTimeMs, answeredCount, fullscreenWarnings");
       const top = rankQuizPlayers(
         rows,
         quizQuestionsPresented(game.status, game.currentQuestionIndex),
@@ -192,6 +194,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     ...(lastReveal ? { lastReveal } : {}),
     ...(bank ? { bank } : {}),
     ...(finale ? { finale } : {}),
+    fullscreenWarnings: player.fullscreenWarnings ?? 0,
+    excludedFromResults: isExcludedFromResults(player.fullscreenWarnings),
+    unsupportedBrowserPolicy: game.unsupportedBrowserPolicy ?? "ALLOW",
     seq: game.seq,
   };
   return ok(snapshot);

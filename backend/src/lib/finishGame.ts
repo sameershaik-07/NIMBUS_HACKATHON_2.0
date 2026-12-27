@@ -48,7 +48,8 @@ export async function finishGame(gameId: string): Promise<boolean> {
     score: number;
     totalTimeMs: number;
     answeredCount: number;
-  }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount");
+    fullscreenWarnings?: number;
+  }>(gameId, "playerId, #n, team, score, totalTimeMs, answeredCount, fullscreenWarnings");
 
   let winnerText = "";
   let winningTeam: "A" | "B" | undefined;

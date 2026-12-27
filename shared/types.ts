@@ -19,6 +19,7 @@ export const TUG_POINTS_PER_CORRECT = 10;
 export const QUIZ_BASE_POINTS = 500;
 export const QUIZ_GRACE_MS = 500;
 export const LEADERBOARD_EVENT_TOP_N = 50;
+export const FULLSCREEN_WARNING_LIMIT = 3;
 
 // ---------------------------------------------------------------- enums
 export const GameTypeSchema = z.enum(["TUG_OF_WAR", "LIVE_QUIZ"]);
@@ -37,6 +38,10 @@ export type Team = z.infer<typeof TeamSchema>;
 
 export const OptionKeySchema = z.enum(["A", "B", "C", "D"]);
 export type OptionKey = z.infer<typeof OptionKeySchema>;
+
+/** Host decision for Live Quiz players whose browser lacks the Fullscreen API. */
+export const UnsupportedBrowserPolicySchema = z.enum(["ALLOW", "BLOCK"]);
+export type UnsupportedBrowserPolicy = z.infer<typeof UnsupportedBrowserPolicySchema>;
 
 // ---------------------------------------------------------------- questions
 export const QuestionInputSchema = z.object({
@@ -84,6 +89,8 @@ export const CreateGameRequestSchema = z.object({
   questions: QuestionBankSchema,
   timeLimitSec: z.number().int().min(10).max(600).optional(), // required for LIVE_QUIZ
   pointsPerQuestion: z.number().int().min(1).max(100).optional(), // default 10 for tug
+  /** Live Quiz only: allow or block players whose browser cannot go fullscreen. */
+  unsupportedBrowserPolicy: UnsupportedBrowserPolicySchema.optional(),
 });
 export type CreateGameRequest = z.infer<typeof CreateGameRequestSchema>;
 
@@ -109,6 +116,8 @@ export const JoinRequestSchema = z.object({
   nickname: z.string().trim().min(1).max(MAX_NICKNAME),
   team: z.enum(["A", "B"]).optional(), // required for TUG_OF_WAR
   deviceId: z.string().min(8).max(64),
+  /** Reported by the join screen so BLOCK rooms can reject browsers without the Fullscreen API. */
+  supportsFullscreen: z.boolean().optional(),
 });
 export type JoinRequest = z.infer<typeof JoinRequestSchema>;
 
@@ -132,6 +141,17 @@ export const LockRequestSchema = z.object({
   index: z.number().int().nonnegative(),
 }).strict();
 export type LockRequest = z.infer<typeof LockRequestSchema>;
+
+export const FullscreenWarningRequestSchema = z.object({
+  eventId: z.string().min(8).max(64),
+}).strict();
+export type FullscreenWarningRequest = z.infer<typeof FullscreenWarningRequestSchema>;
+
+export interface FullscreenWarningResponse {
+  warnings: number;
+  remainingWarnings: number;
+  excludedFromResults: boolean;
+}
 
 export interface SubmitResponse {
   accepted: boolean;
@@ -193,6 +213,11 @@ export interface PlayerSnapshot {
   lastReveal?: { qId: string; index: number; correctOption: OptionKey };
   /** Present once FINISHED so a polling client still gets the result. */
   finale?: { winnerText: string; winningTeam?: "A" | "B" };
+  /** Live Quiz fullscreen enforcement state for this player. */
+  fullscreenWarnings: number;
+  excludedFromResults: boolean;
+  /** Room-level policy for browsers that cannot enter fullscreen. */
+  unsupportedBrowserPolicy: UnsupportedBrowserPolicy;
   seq: number;
 }
 
@@ -219,6 +244,8 @@ export interface RoomInfo {
   teamCap: number;
   /** True while the room still accepts players. */
   joinable: boolean;
+  /** Live Quiz only: host choice for browsers without the Fullscreen API. */
+  unsupportedBrowserPolicy: UnsupportedBrowserPolicy;
 }
 
 export interface AdminSnapshot {
@@ -235,6 +262,9 @@ export interface AdminSnapshot {
   teamB: { count: number; score: number; totalTimeMs: number };
   ropeOffset?: number;
   leaderboard: LeaderboardEntry[];
+  /** Live Quiz players excluded from results after 3 fullscreen warnings. */
+  excludedPlayers: { playerId: string; name: string }[];
+  unsupportedBrowserPolicy: UnsupportedBrowserPolicy;
   seq: number;
   /** Server deadline for the active quiz question (admin countdown). */
   questionDeadlineAt?: number;
@@ -347,19 +377,29 @@ export function quizQuestionsPresented(status: GameStatus, currentQuestionIndex:
   return status === "ACTIVE" ? currentQuestionIndex : currentQuestionIndex + 1;
 }
 
-/** Include timeout time for every presented quiz question a player missed. */
+export function isExcludedFromResults(fullscreenWarnings: number | undefined): boolean {
+  return (fullscreenWarnings ?? 0) >= FULLSCREEN_WARNING_LIMIT;
+}
+
+/** Include timeout time for every presented quiz question a player missed.
+ *  Players who used all fullscreen warnings are left out of the ranking. */
 export function rankQuizPlayers<T extends {
   playerId: string;
   name: string;
   score: number;
   totalTimeMs: number;
   answeredCount: number;
+  fullscreenWarnings?: number;
 }>(players: readonly T[], questionsPresented: number, timeLimitSec: number): LeaderboardEntry[] {
   const timeoutMs = Math.max(0, timeLimitSec) * 1000;
-  return rankPlayers(players.map((player) => ({
-    playerId: player.playerId,
-    name: player.name,
-    score: player.score,
-    totalTimeMs: player.totalTimeMs + Math.max(0, questionsPresented - player.answeredCount) * timeoutMs,
-  })));
+  return rankPlayers(
+    players
+      .filter((player) => !isExcludedFromResults(player.fullscreenWarnings))
+      .map((player) => ({
+        playerId: player.playerId,
+        name: player.name,
+        score: player.score,
+        totalTimeMs: player.totalTimeMs + Math.max(0, questionsPresented - player.answeredCount) * timeoutMs,
+      })),
+  );
 }

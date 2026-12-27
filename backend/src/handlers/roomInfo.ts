@@ -26,6 +26,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       teamBCount: game.teamBCount,
       teamCap: MAX_TEAM_SIZE,
       joinable: game.status === "LOBBY",
+      unsupportedBrowserPolicy: game.unsupportedBrowserPolicy ?? "ALLOW",
     };
     return ok(info);
   } catch (err: unknown) {

@@ -144,6 +144,36 @@ describe("lock question read ordering", () => {
     );
   });
 
+  it("drops players with three fullscreen warnings from the live leaderboard", async () => {
+    store.listPlayers.mockResolvedValue([
+      { playerId: "p1", name: "Ada", score: 1000, totalTimeMs: 1000, answeredCount: 1, fullscreenWarnings: 3 },
+      { playerId: "p2", name: "Neha", score: 500, totalTimeMs: 2000, answeredCount: 1, fullscreenWarnings: 1 },
+    ]);
+    ddb.send.mockImplementation(async (command: unknown) => {
+      if (command instanceof GetCommand) return { Item: { correctOption: "B" } };
+      if (command instanceof UpdateCommand) {
+        return { Attributes: { ...game, status: "QUESTION_RESULTS", seq: 6 } };
+      }
+      throw new Error("unexpected command");
+    });
+
+    const response = await run(ownerEvent());
+    const body = bodyOf(response);
+    const leaderboard = body.leaderboard as { playerId: string; rank: number }[];
+    expect(leaderboard.map((entry) => entry.playerId)).toEqual(["p2"]);
+    expect(leaderboard.map((entry) => entry.rank)).toEqual([1]);
+    expect(events.publishAdmin).toHaveBeenCalledWith(
+      "ABC234",
+      6,
+      expect.objectContaining({
+        type: "LEADERBOARD_UPDATE",
+        leaderboard: [expect.objectContaining({ playerId: "p2", rank: 1 })],
+      }),
+    );
+    const projection = store.listPlayers.mock.calls[0]?.[1] as string | undefined;
+    expect(projection).toContain("fullscreenWarnings");
+  });
+
   it("does not expose the full leaderboard to a public lock caller", async () => {
     store.getGame.mockResolvedValue({ ...game, questionDeadlineAt: 1_000 });
     store.listPlayers.mockResolvedValue([
