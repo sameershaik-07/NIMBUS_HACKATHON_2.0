@@ -26,7 +26,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   }
   const parsed = CreateGameRequestSchema.safeParse(body);
   if (!parsed.success) return bad("Invalid question bank", parsed.error.flatten());
-  const { gameType, questions, timeLimitSec, pointsPerQuestion } = parsed.data;
+  const { gameType, questions, timeLimitSec, pointsPerQuestion, unsupportedBrowserPolicy } = parsed.data;
   if (gameType === "LIVE_QUIZ" && !timeLimitSec) return bad("timeLimitSec is required for LIVE_QUIZ");
   if (gameType === "TUG_OF_WAR" && questions.length < 1) return bad("Need at least 1 question");
 
@@ -50,6 +50,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
             questionCount: questions.length,
             timeLimitSec: timeLimitSec ?? 60,
             pointsPerQuestion: pointsPerQuestion ?? 10,
+            unsupportedBrowserPolicy:
+              gameType === "LIVE_QUIZ" ? (unsupportedBrowserPolicy ?? "ALLOW") : "ALLOW",
             currentQuestionIndex: -1,
             answeredThisQuestion: 0,
             teamACount: 0,

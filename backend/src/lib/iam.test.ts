@@ -71,7 +71,7 @@ describe("template IAM matches handler access patterns", () => {
   const resources = functionResources(template);
 
   it("finds every deployed function", () => {
-    expect(resources.length).toBeGreaterThanOrEqual(11);
+    expect(resources.length).toBeGreaterThanOrEqual(12);
   });
 
   it("never grants Scan or a GSI", () => {

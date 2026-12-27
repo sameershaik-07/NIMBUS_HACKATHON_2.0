@@ -184,7 +184,7 @@ sequenceDiagram
 1. **Single Page Application**: Vite 6 + React 18 SPA served from S3 via CloudFront; player routes (`/join`, `/play`) need no account, host routes (`/admin`) need Cognito sign-in.
 2. **Identity boundary**: Cognito User Pool holds admins only. Players are identified by a per-game secret token + a stable per-phone device id — no player accounts, no personal data.
 3. **API ingress**: API Gateway HTTP API with a CORS allow-list (CloudFront origin + localhost dev) and a Cognito JWT authorizer on admin routes; player routes are public at the edge and authorized in code.
-4. **Serverless engine**: eleven Node 22 Lambdas (one file per route, shared `lib/`); `finishGame()` in one place is the only finisher; publish calls are bounded by `AbortSignal` timeouts and publish failures never fail the HTTP response — clients converge via `GET /state` + `seq`.
+4. **Serverless engine**: twelve Node 22 Lambdas (one file per route, shared `lib/`); `finishGame()` in one place is the only finisher; publish calls are bounded by `AbortSignal` timeouts and publish failures never fail the HTTP response — clients converge via `GET /state` + `seq`.
 5. **Broadcast-only realtime**: AppSync Events with IAM-only publish; `/play/*` subscribes via API key or Cognito, `/admin/*` via Cognito only. Snapshot-first protocol (snapshot awaits before subscribing) with polling fallback when the socket is unavailable, plus a slow poll while live to repair a dropped frame.
 6. **Speed scoring**: arrival time from `requestContext.timeEpoch`; base 500 + up to 500 by remaining time, 500 ms grace; tug rope `(B−A)×4/pointsPerQuestion`, clamped ±100.
 7. **Timers**: EventBridge Scheduler arms one self-deleting lock per quiz question (60 s precision — a fallback, not a sub-second timer); the client `/lock-public` countdown call covers the gap; submissions queue idempotent scheduler work asynchronously.
@@ -194,7 +194,7 @@ sequenceDiagram
 
 ## ✨ Key Features & Highlights
 
-- **Two games, one room code**: Tug of War (5v5 rope, shuffled per-player order) and Live Quiz (solo, speed-scored).
+- **Two games, one room code**: Tug of War (5v5 rope, shuffled per-player order) and Live Quiz (solo, speed-scored, fullscreen-enforced with 3-warning result exclusion and a host `ALLOW`/`BLOCK` policy for browsers without fullscreen).
 - **Zero-friction join**: QR/link + nickname (+ team picker with live counts); 6-char unambiguous codes.
 - **Single-session seat pin**: same phone rejoining resumes its seat (`resumed:true`, no double headcount); taken nicknames get a clear 409; seats opened from another phone get a rejoin prompt, never чужой state.
 - **Recoverable player errors**: unreachable rooms show an in-place **Try again** card instead of a dead end; host links always use the shareable server-issued URL.
@@ -460,6 +460,7 @@ Host sign-in needs a real Cognito admin (CLI-provisioned); there is no offline o
 | POST | `/games/{id}/lock` | Cognito JWT (owner) | Lock/reveal early (idempotent) |
 | POST | `/games/{id}/lock-public` | public + conditional guard | Deadline/all-answered lock fallback |
 | POST | `/games/{id}/submit` | player token + `x-device-id` | Submit answer (`duplicate:true` on replay) |
+| POST | `/games/{id}/fullscreen-warning` | player token + `x-device-id` | Record a Live Quiz fullscreen warning (`{eventId}`, capped at 3, idempotent) |
 | POST | `/games/{id}/finish` | Cognito JWT | Finish + final leaderboard |
 
 Shapes and examples: [API Contracts](#-api-contracts--json-examples).
@@ -468,9 +469,9 @@ Shapes and examples: [API Contracts](#-api-contracts--json-examples).
 
 ```text
 shared/types.ts          contract: events, REST, schemas, scoring math
-backend/template.yaml    SAM: table, Event API, HTTP API, 11 Lambdas, Cognito, S3+CF, budget
+backend/template.yaml    SAM: table, Event API, HTTP API, 12 Lambdas, Cognito, S3+CF, budget
 backend/samconfig.toml   deploy defaults (stack nimbus-arena-dev, ap-south-1)
-backend/src/handlers/    createGame join roomInfo getState adminGet start next lock finish submit schedulerLock
+backend/src/handlers/    createGame join roomInfo getState adminGet start next lock finish submit schedulerLock fullscreenWarning
 backend/src/lib/         dynamo responses identity store events seq scheduler earlyLock tugProgress finishGame
 backend/game_math.py     Python mirror of scoring math
 frontend/src/            React 18 SPA: player join/play + host console (verified live)

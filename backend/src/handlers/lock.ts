@@ -23,7 +23,7 @@ function arrivalMs(event: Parameters<APIGatewayProxyHandlerV2>[0]): number {
   return typeof t === "number" ? t : Date.now();
 }
 
-const PLAYER_PROJECTION = "playerId, #n, score, totalTimeMs, answeredCount";
+const PLAYER_PROJECTION = "playerId, #n, score, totalTimeMs, answeredCount, fullscreenWarnings";
 
 async function quizLeaderboard(game: GameMeta, idx: number): Promise<LeaderboardEntry[]> {
   const rows = await listPlayers<{
@@ -32,6 +32,7 @@ async function quizLeaderboard(game: GameMeta, idx: number): Promise<Leaderboard
     score: number;
     totalTimeMs: number;
     answeredCount: number;
+    fullscreenWarnings?: number;
   }>(game.gameId, PLAYER_PROJECTION);
   return rankQuizPlayers(rows, idx + 1, game.timeLimitSec ?? 60);
 }

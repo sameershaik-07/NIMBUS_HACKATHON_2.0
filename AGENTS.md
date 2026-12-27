@@ -64,9 +64,9 @@ Frontend pause was lifted 2026-12-09 (owner decision, see `Status.md`); `fronten
 
 ```
 shared/types.ts          contract: events, REST, schemas, scoring math
-backend/template.yaml    SAM: table, Event API, HTTP API, 11 Lambdas, Cognito, S3+CF, SNS alarms, budget
+backend/template.yaml    SAM: table, Event API, HTTP API, 12 Lambdas, Cognito, S3+CF, SNS alarms, budget
 backend/samconfig.toml    deploy defaults (stack nimbus-arena-dev, ap-south-1)
-backend/src/handlers/    createGame join roomInfo getState adminGet start next lock finish submit schedulerLock
+backend/src/handlers/    createGame join roomInfo getState adminGet start next lock finish submit schedulerLock fullscreenWarning
 backend/src/lib/         dynamo responses identity(auth tokens) store events(publish) seq scheduler earlyLock tugProgress finishGame
 backend/game_math.py     Python mirror of scoring math (this env has no Node)
 frontend/src/            React 18 SPA: player join/play + host console (pause lifted 2026-12-09)

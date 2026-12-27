@@ -73,6 +73,24 @@ describe("rankQuizPlayers", () => {
     expect(board.map((player) => player.playerId)).toEqual(["b", "a"]);
     expect(board.find((player) => player.playerId === "a")?.totalTimeMs).toBe(61000);
   });
+
+  it("drops players who used all three fullscreen warnings before ranking", () => {
+    const board = rankQuizPlayers([
+      { playerId: "a", name: "A", score: 900, totalTimeMs: 1000, answeredCount: 1, fullscreenWarnings: 3 },
+      { playerId: "b", name: "B", score: 500, totalTimeMs: 2000, answeredCount: 1, fullscreenWarnings: 2 },
+      { playerId: "c", name: "C", score: 400, totalTimeMs: 3000, answeredCount: 1 },
+    ], 1, 60);
+    expect(board.map((player) => player.playerId)).toEqual(["b", "c"]);
+    expect(board.map((player) => player.rank)).toEqual([1, 2]);
+  });
+
+  it("returns an empty ranking when every player is excluded", () => {
+    const board = rankQuizPlayers([
+      { playerId: "a", name: "A", score: 900, totalTimeMs: 1000, answeredCount: 1, fullscreenWarnings: 3 },
+      { playerId: "b", name: "B", score: 500, totalTimeMs: 2000, answeredCount: 1, fullscreenWarnings: 4 },
+    ], 1, 60);
+    expect(board).toEqual([]);
+  });
 });
 
 describe("room codes + player tokens", () => {

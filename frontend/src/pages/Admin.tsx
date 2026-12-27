@@ -14,7 +14,12 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../components/site/PageHeader";
 import { Character, TEAMS, avatarSrc } from "../components/art/Characters";
-import { QuestionBankSchema, type GameType, type OptionKey } from "../../../shared/types";
+import {
+  QuestionBankSchema,
+  type GameType,
+  type OptionKey,
+  type UnsupportedBrowserPolicy,
+} from "../../../shared/types";
 import { ApiError, api, clearAdminJwt, loadAdminJwt } from "../lib/api";
 import {
   adminNameFromJwt,
@@ -208,6 +213,8 @@ export function Admin() {
   const [challengeSession, setChallengeSession] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [gameType, setGameType] = useState<GameType>("LIVE_QUIZ");
+  const [unsupportedBrowserPolicy, setUnsupportedBrowserPolicy] =
+    useState<UnsupportedBrowserPolicy>("ALLOW");
   const [timeLimit, setTimeLimit] = useState(60);
   const [points, setPoints] = useState(10);
   const [bankText, setBankText] = useState(() => JSON.stringify(QUIZ_PRESET, null, 2));
@@ -388,7 +395,9 @@ export function Admin() {
         jwt,
         gameType,
         questions,
-        ...(gameType === "LIVE_QUIZ" ? { timeLimitSec: timeLimit } : { pointsPerQuestion: points }),
+        ...(gameType === "LIVE_QUIZ"
+          ? { timeLimitSec: timeLimit, unsupportedBrowserPolicy }
+          : { pointsPerQuestion: points }),
       });
       const roomCode = response.roomCode;
       const questionCount = response.questionCount;
@@ -594,20 +603,41 @@ export function Admin() {
 
                 <div className="setup-fields">
                   {gameType === "LIVE_QUIZ" ? (
-                    <div className="field">
-                      <label htmlFor="time-limit">Seconds per question</label>
-                      <input
-                        id="time-limit"
-                        type="number"
-                        min={10}
-                        max={600}
-                        value={timeLimit}
-                        onChange={(event) =>
-                          setTimeLimit(Math.max(10, Math.min(600, Number(event.target.value) || 10)))
-                        }
-                      />
-                      <span className="field-hint">The server deadline, not a phone timer. 10–600 seconds.</span>
-                    </div>
+                    <>
+                      <div className="field">
+                        <label htmlFor="time-limit">Seconds per question</label>
+                        <input
+                          id="time-limit"
+                          type="number"
+                          min={10}
+                          max={600}
+                          value={timeLimit}
+                          onChange={(event) =>
+                            setTimeLimit(Math.max(10, Math.min(600, Number(event.target.value) || 10)))
+                          }
+                        />
+                        <span className="field-hint">The server deadline, not a phone timer. 10–600 seconds.</span>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="unsupported-browser">Phones that can&apos;t go fullscreen</label>
+                        <select
+                          id="unsupported-browser"
+                          value={unsupportedBrowserPolicy}
+                          onChange={(event) =>
+                            setUnsupportedBrowserPolicy(
+                              event.target.value === "BLOCK" ? "BLOCK" : "ALLOW",
+                            )
+                          }
+                        >
+                          <option value="ALLOW">Allow them to play</option>
+                          <option value="BLOCK">Block them from joining</option>
+                        </select>
+                        <span className="field-hint">
+                          Applies to browsers without the Fullscreen API, such as iPhone Safari.
+                          Supported browsers always run the fullscreen rule.
+                        </span>
+                      </div>
+                    </>
                   ) : (
                     <div className="field">
                       <label htmlFor="points">Points per correct pull</label>
@@ -624,13 +654,26 @@ export function Admin() {
                       <span className="field-hint">One correct answer moves the rope four units at the default 10.</span>
                     </div>
                   )}
-                  <div className="team-cap-note">
-                    <span className="team-cap-avatars">
-                      <img src={avatarSrc("A")} alt="" />
-                      <img src={avatarSrc("B")} alt="" />
-                    </span>
-                    <span>Teams are capped at 5 players per side by the server.</span>
-                  </div>
+                  {gameType === "LIVE_QUIZ" ? (
+                    <div className="team-cap-note">
+                      <span className="team-cap-avatars">
+                        <img src={avatarSrc("A")} alt="" />
+                        <img src={avatarSrc("B")} alt="" />
+                      </span>
+                      <span>
+                        Fullscreen rule: leaving fullscreen 3 times removes that player from the
+                        live and final results.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="team-cap-note">
+                      <span className="team-cap-avatars">
+                        <img src={avatarSrc("A")} alt="" />
+                        <img src={avatarSrc("B")} alt="" />
+                      </span>
+                      <span>Teams are capped at 5 players per side by the server.</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </li>

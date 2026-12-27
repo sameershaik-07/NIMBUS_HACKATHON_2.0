@@ -5,6 +5,7 @@ import type { RoomInfo } from "../../../shared/types";
 import { PageHeader } from "../components/site/PageHeader";
 import { Character, TEAMS, TeamAvatar, TeamPickerCard } from "../components/art/Characters";
 import { ApiError, api, loadToken, saveToken } from "../lib/api";
+import { enterFullscreen, fullscreenSupported, leaveFullscreen } from "../lib/fullscreen";
 import { haptics } from "../lib/haptics";
 import { sfx } from "../lib/sounds";
 
@@ -77,12 +78,30 @@ export function Join() {
       setErr("This room has already started. Ask the host for the next one.");
       return;
     }
+    const isQuiz = room?.gameType === "LIVE_QUIZ";
+    const supported = fullscreenSupported();
+    const policy = room?.unsupportedBrowserPolicy ?? "ALLOW";
+    if (isQuiz && !supported && policy === "BLOCK") {
+      setErr("This Live Quiz requires a browser with fullscreen support. Open it in Chrome, Edge or Firefox.");
+      return;
+    }
     setBusy(true);
     setErr("");
     sfx.tap();
     haptics.tap();
+    // Request fullscreen synchronously inside the submit gesture — awaiting the
+    // join POST first would lose the browser's user-activation grant.
+    const fullscreenRequest = isQuiz && supported ? enterFullscreen() : null;
     try {
-      const response = await api.join(code, nickname, team);
+      if (fullscreenRequest) {
+        const entered = await fullscreenRequest;
+        if (!entered) {
+          setErr("Fullscreen is required for Live Quiz. Allow fullscreen for this site and tap Join again.");
+          setBusy(false);
+          return;
+        }
+      }
+      const response = await api.join(code, nickname, team, supported);
       try {
         localStorage.setItem("nimbus.nickname", nickname);
         localStorage.setItem(`nimbus.${code}.nickname`, nickname);
@@ -99,12 +118,15 @@ export function Join() {
       }
       nav(`/play/${code}`);
     } catch (error) {
+      if (fullscreenRequest) void leaveFullscreen();
       if (error instanceof ApiError && error.status === 409) {
         const message = error.message.toLowerCase();
         if (message.includes("name is taken")) {
           setErr("That name is taken in this room. Pick another nickname.");
         } else if (message.includes("is full")) {
           setErr("That side is full (max 5). Pick the other side.");
+        } else if (message.includes("fullscreen")) {
+          setErr("This Live Quiz requires a browser with fullscreen support. Open it in Chrome, Edge or Firefox.");
         } else if (message.includes("busy")) {
           setErr("The room is busy — try again in a moment.");
         } else {
@@ -118,6 +140,9 @@ export function Join() {
   }
 
   const gameType = room?.gameType ?? null;
+  const supported = fullscreenSupported();
+  const quizPolicy = room?.unsupportedBrowserPolicy ?? "ALLOW";
+  const unsupportedBlocked = gameType === "LIVE_QUIZ" && !supported && quizPolicy === "BLOCK";
   const showsTeams = gameType !== "LIVE_QUIZ";
   const closed = room ? !room.joinable : false;
   const cap = room?.teamCap ?? 5;
@@ -141,10 +166,37 @@ export function Join() {
         <h1>{gameType === "LIVE_QUIZ" ? "Take your seat." : "Choose your side."}</h1>
         <p className="lede">
           {gameType === "LIVE_QUIZ"
-            ? "Everyone plays solo in the quiz. Put your name in and the first question will land here."
+            ? "Everyone plays solo in the quiz. Live Quiz runs in fullscreen — leaving it 3 times removes you from the results."
             : "Pick a nickname, then join Rally in red or Scout in blue. You can switch before the host starts."}
         </p>
       </section>
+
+      {gameType === "LIVE_QUIZ" && room && (
+        unsupportedBlocked ? (
+          <div className="notice notice-error" role="alert">
+            <LockKeyhole size={18} aria-hidden="true" />
+            <span>
+              This room&apos;s host blocked browsers that can&apos;t go fullscreen (including
+              iPhone Safari). Open this link in Chrome, Edge or Firefox to join.
+            </span>
+          </div>
+        ) : !supported ? (
+          <div className="notice" role="status">
+            <span>
+              Fullscreen isn&apos;t available in this browser, and the host chose to allow it.
+              You can play, but fullscreen warnings won&apos;t be enforced for your seat.
+            </span>
+          </div>
+        ) : (
+          <div className="notice" role="status">
+            <LockKeyhole size={18} aria-hidden="true" />
+            <span>
+              Joining opens fullscreen and keeps the quiz there until the results. Exit 3 times
+              and you won&apos;t be listed in the results.
+            </span>
+          </div>
+        )
+      )}
 
       {room && (
         <section className={`room-banner room-${room.gameType.toLowerCase()}`} aria-label="Room details">
@@ -252,9 +304,15 @@ export function Join() {
           </div>
         )}
 
-        <button className="btn btn-lg btn-block" type="submit" disabled={busy || closed}>
-          {busy ? "Taking your seat…" : closed ? "Room already started" : "Join the room"}
-          {!busy && !closed && <ArrowRight size={18} aria-hidden="true" />}
+        <button className="btn btn-lg btn-block" type="submit" disabled={busy || closed || unsupportedBlocked}>
+          {busy
+            ? "Taking your seat…"
+            : closed
+              ? "Room already started"
+              : unsupportedBlocked
+                ? "Fullscreen browser required"
+                : "Join the room"}
+          {!busy && !closed && !unsupportedBlocked && <ArrowRight size={18} aria-hidden="true" />}
         </button>
         {closed && (
           <Link className="text-link join-back" to="/">

@@ -466,6 +466,26 @@ Resources:
               Action: lambda:InvokeFunction
               Resource: !GetAtt SchedulerLockFn.Arn
 
+  FullscreenWarningFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: dist/backend/src/handlers/fullscreenWarning.handler
+      LoggingConfig:
+        LogGroup: !Sub /nimbus/${AWS::StackName}/lambda/fullscreen-warning
+      Events:
+        Post:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /games/{id}/fullscreen-warning
+            Method: POST
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:TransactWriteItems]
+              Resource: !GetAtt ArenaTable.Arn
+
   FinishFn:
     Type: AWS::Serverless::Function
     Properties:

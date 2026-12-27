@@ -2,6 +2,7 @@ import type {
   AdminSnapshot,
   CreateGameResponse,
   FinishResponse,
+  FullscreenWarningResponse,
   GameType,
   JoinResponse,
   LockResponse,
@@ -11,6 +12,7 @@ import type {
   RoomInfo,
   StartResponse,
   SubmitResponse,
+  UnsupportedBrowserPolicy,
 } from "../../../shared/types";
 import { DEVICE_ID_HEADER } from "../../../shared/types";
 import { HTTP_BASE } from "./config";
@@ -143,6 +145,7 @@ export const api = {
     questions: { text: string; options: Record<OptionKey, string>; correctOption: OptionKey }[];
     timeLimitSec?: number;
     pointsPerQuestion?: number;
+    unsupportedBrowserPolicy?: UnsupportedBrowserPolicy;
   }): Promise<CreateGameResponse> {
     return call<CreateGameResponse>("/games", {
       method: "POST",
@@ -152,14 +155,28 @@ export const api = {
         questions: args.questions,
         ...(args.gameType === "LIVE_QUIZ" && args.timeLimitSec ? { timeLimitSec: args.timeLimitSec } : {}),
         ...(args.pointsPerQuestion ? { pointsPerQuestion: args.pointsPerQuestion } : {}),
+        ...(args.gameType === "LIVE_QUIZ" && args.unsupportedBrowserPolicy
+          ? { unsupportedBrowserPolicy: args.unsupportedBrowserPolicy }
+          : {}),
       },
     });
   },
 
-  join(roomCode: string, nickname: string, team?: "A" | "B"): Promise<JoinResponse> {
+  join(
+    roomCode: string,
+    nickname: string,
+    team?: "A" | "B",
+    supportsFullscreen?: boolean,
+  ): Promise<JoinResponse> {
     return call<JoinResponse>("/join", {
       method: "POST",
-      body: { roomCode: roomCode.toUpperCase(), nickname, ...(team ? { team } : {}), deviceId: getDeviceId() },
+      body: {
+        roomCode: roomCode.toUpperCase(),
+        nickname,
+        ...(team ? { team } : {}),
+        deviceId: getDeviceId(),
+        ...(typeof supportsFullscreen === "boolean" ? { supportsFullscreen } : {}),
+      },
     });
   },
 
@@ -218,6 +235,23 @@ export const api = {
       auth: token,
       deviceId: getDeviceId(),
     });
+  },
+
+  reportFullscreenWarning(
+    gameId: string,
+    token: string,
+    eventId: string,
+  ): Promise<FullscreenWarningResponse> {
+    return call<FullscreenWarningResponse>(
+      `/games/${encodeURIComponent(gameId.toUpperCase())}/fullscreen-warning`,
+      {
+        method: "POST",
+        body: { eventId },
+        auth: token,
+        deviceId: getDeviceId(),
+        timeoutMs: 8000,
+      },
+    );
   },
 
   finish(gameId: string, jwt: string): Promise<FinishResponse> {

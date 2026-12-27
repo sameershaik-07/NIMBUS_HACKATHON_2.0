@@ -1,6 +1,7 @@
 import { BatchGetCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, TABLE_NAME, pk, SK_META, skPlayer } from "./dynamo.js";
 import { parsePlayerToken, hashSecret, secretsEqual } from "./identity.js";
+import type { UnsupportedBrowserPolicy } from "../../../shared/types.js";
 
 export interface GameMeta {
   gameId: string;
@@ -11,6 +12,7 @@ export interface GameMeta {
   questionCount: number;
   timeLimitSec?: number;
   pointsPerQuestion: number;
+  unsupportedBrowserPolicy?: UnsupportedBrowserPolicy;
   currentQuestionIndex: number;
   questionStartedAt?: number;
   questionDeadlineAt?: number;
@@ -44,6 +46,8 @@ export interface PlayerRow {
   joinIp?: string;
   lastIp?: string;
   lastSeenAt?: number;
+  fullscreenWarnings?: number;
+  fullscreenEventId?: string;
 }
 
 /** Case-insensitive nickname key for the per-room reservation check. */
